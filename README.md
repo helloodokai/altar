@@ -1,0 +1,56 @@
+<p align="center"><img src="icon.png" width="128" alt="Altar"></p>
+
+<h1 align="center">Altar</h1>
+
+<p align="center">You write the header. The model writes the body.<br>
+An <a href="https://odok.ai">Odokai</a> app, written in <a href="https://github.com/helloodokai/vow">Vow</a>.</p>
+
+<p align="center"><a href="https://helloodokai.github.io/altar/">helloodokai.github.io/altar</a></p>
+
+---
+
+Altar is an editor for Vow where you only write function headers: the fn line, what it may touch (`uses`),
+and what it promises (`requires`, `ensures`, `example`). A model of your choice writes the bodies, and
+`vowc check` and `vowc test` hold every one to its header.
+
+- **Headers**: as you pause, the model suggests the clause that would hold the body tightest; Tab takes it.
+  Beside the header: what the function may do in plain English, its promises, and how many deliberate
+  changes to the body its tests would catch.
+- **Bodies**: "Write the bodies" asks the model for each function still marked `panic("not written yet")`,
+  then runs `vowc check`, `vowc fix` and `vowc test`, sending every error back. Up to four tries; a body that
+  never passes is taken back out, so your file is never left broken.
+- **Git and GitHub**: start a branch, commit (the message is written from what changed in power), push and
+  open a pull request whose body is `vowc review --base`. Checks and review comments come back into the app,
+  each comment on the function it's about.
+- **Models**: Anthropic, OpenAI, or Ollama on your own computer. Keys go in the system keychain.
+
+## Safety
+
+- Altar changes only `.vow` files inside the project you open, only when you save or ask for bodies. Every
+  path the page sends is checked: relative, no `..`, ending in `.vow`.
+- GitHub goes through the `gh` program, signed in by you: Altar never holds a GitHub token.
+- Model keys stay in the macOS Keychain, Windows Credential Manager or Linux Secret Service, and never
+  reach the page.
+- Altar's own effects are in its headers: `vowc review main.vow` shows every function that runs a program,
+  calls a model or writes a file.
+
+## Build it
+
+```sh
+git clone https://github.com/helloodokai/altar && cd altar
+git clone https://github.com/helloodokai/vow ../vow && git -C ../vow checkout "$(cat VOW_REF)"
+../vow/bin/vowc test main.vow
+../vow/bin/vowc run main.vow --app                       # open it
+../vow/bin/vowc build main.vow --app --release -o Altar.app   # keep it
+```
+
+For pull requests, install [GitHub's gh](https://cli.github.com) and run `gh auth login` once. For a local
+model, install [Ollama](https://ollama.com) and pull one, for example `ollama pull qwen3-coder`.
+
+## The code
+
+- `parts.vow`: reads a Vow file as headers and bodies, without the compiler. All pure.
+- `reading.vow`: reads what vowc, git and gh print. All pure.
+- `main.vow`: the functions the page calls (settings, files, the model, git and GitHub).
+- `ui/index.html`: the window.
+- `docs/`: the site.

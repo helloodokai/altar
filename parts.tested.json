@@ -1,0 +1,81 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e"
+ },
+ "fns": {
+  "fn_name": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "brace_delta": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "opens_body": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "parts": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "find_part": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "join_lines": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "header_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "body_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "put": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "add_header": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "unwritten": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "fn_at_line": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  }
+ }
+}

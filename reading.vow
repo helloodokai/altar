@@ -1,0 +1,191 @@
+// Reading what vowc, git and gh print. All pure.
+
+pub struct Strength { name: str, caught: i64, total: i64, }
+pub struct Problem { line: i64, code: str, msg: str, fix: str, }
+
+// Whether a path the page sends is a .vow file inside the project: relative, no "..", no backslash.
+pub fn safe_rel(rel: str) -> bool
+  example safe_rel("main.vow")
+  example safe_rel("lib/money.vow")
+  example not safe_rel("/etc/passwd.vow")
+  example not safe_rel("../x.vow")
+  example not safe_rel("a/../../x.vow")
+  example not safe_rel("main.c")
+  example not safe_rel("a\\b.vow")
+  example not safe_rel("C:x.vow")
+  example not safe_rel(".vow")
+{
+    if rel.len < 5 or not ends_with(rel, ".vow") { return false; }
+    if starts_with(rel, "/") or contains(rel, "\\") or contains(rel, ":") { return false; }
+    if contains(rel, "//") or starts_with(rel, "../") or contains(rel, "/../") { return false; }
+    return true;
+}
+
+// A branch name made only of letters, digits and - _ / .
+pub fn branch_ok(name: str) -> bool
+  example branch_ok("refunds")
+  example branch_ok("lewis/partial-refunds_2")
+  example not branch_ok("")
+  example not branch_ok("a b")
+  example not branch_ok("-x")
+  example not branch_ok("a;rm")
+  example not branch_ok("a..b")
+{
+    if name.len == 0 or name[0] == 45u8 or contains(name, "..") { return false; }
+    for i in 0..name.len {
+        let c = name[i];
+        let ok = (c >= 97u8 and c <= 122u8) or (c >= 65u8 and c <= 90u8) or (c >= 48u8 and c <= 57u8)
+            or c == 45u8 or c == 95u8 or c == 47u8 or c == 46u8;
+        if not ok { return false; }
+    }
+    return true;
+}
+
+// From a `vowc review --strength` line, how many deliberate changes the tests caught.
+pub fn strength_of(line: str) -> Strength
+  example strength_of("top_words(text, n) -> List[Count] | pure | 4 examples, tests catch 4 of 5 changes | m.vow:16").caught == 4
+  example strength_of("top_words(text, n) -> List[Count] | pure | 4 examples, tests catch 4 of 5 changes | m.vow:16").total == 5
+  example strength_of("top_words(text, n) -> List[Count] | pure | m.vow:16").name == "top_words"
+  example strength_of("top_words(text, n) -> List[Count] | pure | m.vow:16").total == 0
+  example strength_of("junk").name == ""
+{
+    let paren = find(line, "(");
+    if paren < 1 { return Strength { name: "", caught: 0, total: 0, }; }
+    let name = line[0..paren];
+    let at = find(line, "tests catch ");
+    if at < 0 { return Strength { name: name, caught: 0, total: 0, }; }
+    let words = split(line[at + 12..line.len], " ");
+    if words.len < 3 { return Strength { name: name, caught: 0, total: 0, }; }
+    return Strength { name: name, caught: parse_i64(words[0], 0), total: parse_i64(words[2], 0), };
+}
+
+// The lines of `vowc review --base` about what functions may now do.
+pub fn power_lines(out: str) -> List[str]
+  example power_lines("~ fn add: was pure; now reads files\n- fn add example x\nfn neu: new").len == 1
+  example power_lines("+ fn neu: new; reads files\n~ fn a: was x; now y")[1] == "~ fn a: was x; now y"
+  example power_lines("no change in what the program may do").len == 0
+{
+    var out_lines = list(str);
+    for l in lines(out) {
+        if starts_with(l, "~ fn ") or starts_with(l, "+ fn ") or starts_with(l, "- fn ") {
+            if not contains(l, " example ") and not contains(l, " requires ") and not contains(l, " ensures ") {
+                out_lines.push(l);
+            }
+        }
+    }
+    return out_lines;
+}
+
+// A commit message from the changes in power: the first change, and how many more.
+pub fn commit_message(power: List[str]) -> str
+  example commit_message(list_of(["~ fn add: was pure; now reads files"])) == "add: now reads files"
+  example commit_message(list_of(["~ fn add: was pure; now reads files", "+ fn b: new"])) == "add: now reads files, and 1 more"
+  example commit_message(list_of(["+ fn neu: new; pure"])) == "neu: new; pure"
+  example commit_message(list(str)) == "Write function bodies"
+{
+    if power.len == 0 { return "Write function bodies"; }
+    let l = power[0];
+    let colon = find(l, ": ");
+    if colon < 6 { return "Write function bodies"; }
+    let name = l[5..colon];
+    var what = l[colon + 2..l.len];
+    let now = find(what, "now ");
+    if starts_with(what, "was ") and now > 0 { what = what[now..what.len]; }
+    if power.len == 1 { return f"{name}: {what}"; }
+    return f"{name}: {what}, and {power.len - 1} more";
+}
+
+// The problems in `vowc check` output (one JSON object per line), errors and warnings alike.
+pub fn problems(out: str) -> List[Problem]
+  example problems("{\"severity\": \"error\", \"code\": \"E0540\", \"line\": 3, \"msg\": \"m\", \"fix\": \"f\"}")[0].code == "E0540"
+  example problems("{\"severity\": \"error\", \"code\": \"E0540\", \"line\": 3, \"msg\": \"m\"}")[0].line == 3
+  example problems("noise\n{\"severity\": \"error\", \"code\": \"E1\", \"line\": 1, \"msg\": \"m\"}").len == 1
+  example problems("").len == 0
+{
+    var ps = list(Problem);
+    for l in lines(out) {
+        if starts_with(l, "{") and json_valid(l) {
+            ps.push(Problem { line: json_i64(l, "line", 0), code: json_str(l, "code", ""),
+                              msg: json_str(l, "msg", ""), fix: json_str(l, "fix", ""), });
+        }
+    }
+    return ps;
+}
+
+// Whether any problem is an error (a code starting with E).
+pub fn has_error(ps: List[Problem]) -> bool
+  example has_error(list_of([Problem { line: 1, code: "E0202", msg: "", fix: "", }]))
+  example not has_error(list_of([Problem { line: 1, code: "W0610", msg: "", fix: "", }]))
+  example not has_error(list(Problem))
+{
+    for p in ps {
+        if starts_with(p.code, "E") { return true; }
+    }
+    return false;
+}
+
+// The model's body from its reply: the first fenced block if there is one, trimmed.
+pub fn body_from(reply: str) -> str
+  example body_from("```vow\n{\n    return 1;\n}\n```") == "{\n    return 1;\n}"
+  example body_from("Here:\n```\n{\n}\n```\nDone.") == "{\n}"
+  example body_from("{\n    return 1;\n}") == "{\n    return 1;\n}"
+  example body_from("no body") == ""
+{
+    var t = trim(reply);
+    let fence = find(t, "```");
+    if fence >= 0 {
+        let nl = find(t[fence..t.len], "\n");
+        if nl > 0 {
+            let inner = t[fence + nl + 1..t.len];
+            let end = find(inner, "```");
+            if end >= 0 { t = trim(inner[0..end]); } else { t = trim(inner); }
+        }
+    }
+    if not starts_with(t, "{") or not ends_with(t, "}") { return ""; }
+    return t;
+}
+
+// The one clause the model suggests, if it is a clause: two spaces, then requires, ensures, example or uses.
+pub fn clause_from(reply: str) -> str
+  example clause_from("  example add(1, 2) == 3") == "  example add(1, 2) == 3"
+  example clause_from("example add(1, 2) == 3\nmore") == "  example add(1, 2) == 3"
+  example clause_from("```\n  ensures result >= 0\n```") == "  ensures result >= 0"
+  example clause_from("Sure! Here it is") == ""
+{
+    for l in lines(reply) {
+        let t = trim(l);
+        if starts_with(t, "example ") or starts_with(t, "requires ") or starts_with(t, "ensures ") or starts_with(t, "uses ") {
+            return f"  {t}";
+        }
+    }
+    return "";
+}
+
+// The name Vow's model calls take: anthropic:NAME, openai:NAME or ollama:NAME.
+pub fn model_name(provider: str, model: str) -> str
+  example model_name("anthropic", "claude-opus-5-5") == "anthropic:claude-opus-5-5"
+  example model_name("ollama", "qwen3-coder") == "ollama:qwen3-coder"
+  example model_name("openai", "gpt-5") == "openai:gpt-5"
+  example model_name("other", "x") == "anthropic:x"
+{
+    if provider == "ollama" or provider == "openai" { return f"{provider}:{model}"; }
+    return f"anthropic:{model}";
+}
+
+// Whether `vowc test` output holds a failure that belongs to one function: one of its examples,
+// a clause of its header, or its generated inputs. Other functions' failures are not its body's fault.
+pub fn fails_for(out: str, name: str) -> bool
+  example fails_for("FAIL m.vow:4  pounds(1250) == \"x\"  (got \"y\")", "pounds")
+  example fails_for("FAIL m.vow:13  fn pounds: its ensures only bound the result", "pounds")
+  example fails_for("WARN m.vow:13  pounds: 100 generated inputs  (trapped)", "pounds")
+  example not fails_for("FAIL m.vow:13  fn total: its ensures only bound the result", "pounds")
+  example not fails_for("PASS m.vow:4  pounds(1250) == \"x\"", "pounds")
+  example not fails_for("FAIL m.vow:4  topounds(1) == 2", "pounds")
+{
+    for l in lines(out) {
+        if starts_with(l, "FAIL") or starts_with(l, "WARN") {
+            if contains(l, f"  {name}(") or contains(l, f"fn {name}:") or contains(l, f"  {name}: ") { return true; }
+        }
+    }
+    return false;
+}

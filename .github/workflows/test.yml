@@ -1,0 +1,52 @@
+name: test
+# Every push and pull request: Altar's checks and tests on macOS, Linux and Windows, with the Vow in VOW_REF.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Vow (the version in VOW_REF)
+        run: |
+          git clone --quiet https://github.com/helloodokai/vow.git "$RUNNER_TEMP/vow"
+          git -C "$RUNNER_TEMP/vow" checkout --quiet "$(cat VOW_REF)"
+      - name: Check and test
+        run: |
+          "$RUNNER_TEMP/vow/bin/vowc" check main.vow
+          for f in parts.vow reading.vow main.vow; do "$RUNNER_TEMP/vow/bin/vowc" test "$f"; done
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: git mingw-w64-ucrt-x86_64-gcc
+      - name: Get Vow (the version in VOW_REF)
+        run: |
+          git clone --quiet https://github.com/helloodokai/vow.git ../vow
+          git -C ../vow checkout --quiet "$(cat VOW_REF)"
+      - name: Check and test
+        env:
+          VOW_CC: gcc
+          PYTHONPATH: ../vow
+        run: |
+          python -m vowc check main.vow
+          for f in parts.vow reading.vow main.vow; do python -m vowc test "$f"; done

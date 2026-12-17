@@ -1,0 +1,369 @@
+// Altar: write Vow headers; a model writes the bodies, held to them by vowc check and vowc test.
+//   vowc run main.vow --app
+// The page in ui/ calls the pub functions below. Files change only inside the project you open,
+// only .vow files, and only when you save or ask for bodies. Git and GitHub go through the
+// git and gh programs, so Altar never sees a GitHub token. Model keys live in the system keychain.
+
+import "parts";
+import "reading";
+
+pub struct Settings { provider: str, model: str, vowc: str, root: str, }
+pub struct Keys { anthropic: bool, openai: bool, }
+pub struct Fn { name: str, header: str, body: str, may: str, line: i64, unwritten: bool,
+                n_requires: i64, n_ensures: i64, n_examples: i64, }
+pub struct Saved { ok: bool, problems: List[Problem], }
+pub struct Written { ok: bool, tries: i64, why: str, }
+pub struct Check { name: str, state: str, }
+pub struct Comment { file: str, fn_name: str, who: str, body: str, }
+pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str,
+                 gh: bool, pr_url: str, pr_title: str, checks: List[Check], comments: List[Comment], }
+
+const TRIES: i64 = 4;
+
+// ---- settings --------------------------------------------------------------------
+
+fn settings_path() -> str uses Env, Alloc {
+    var home = env("HOME", "");
+    if home == "" { home = env("USERPROFILE", "."); }
+    return f"{home}/.altar.json";
+}
+
+pub fn settings() -> Settings uses Env, Fs(read), Alloc {
+    let s = try_read_file(settings_path(), "{}");
+    return Settings {
+        provider: json_str(s, "provider", "anthropic"),
+        model: json_str(s, "model", "claude-opus-5-5"),
+        vowc: json_str(s, "vowc", "vowc"),
+        root: json_str(s, "root", ""),
+    };
+}
+
+pub fn save_settings(s: Settings) -> bool uses Env, Fs(write), Alloc {
+    let doc = f"{{\"provider\": {json_quote(s.provider)}, \"model\": {json_quote(s.model)}, \"vowc\": {json_quote(s.vowc)}, \"root\": {json_quote(s.root)}}}\n";
+    write_file(settings_path(), doc);
+    return true;
+}
+
+// Which providers have a key, in the environment or the keychain. The keys themselves never reach the page.
+pub fn keys() -> Keys uses Secret {
+    return Keys { anthropic: has_secret("ANTHROPIC_API_KEY"), openai: has_secret("OPENAI_API_KEY"), };
+}
+
+fn key_name(provider: str) -> str
+  example key_name("openai") == "OPENAI_API_KEY"
+  example key_name("anthropic") == "ANTHROPIC_API_KEY"
+{
+    if provider == "openai" { return "OPENAI_API_KEY"; }
+    return "ANTHROPIC_API_KEY";
+}
+
+pub fn save_key(provider: str, key: str) -> bool uses Secret, Alloc {
+    if trim(key) == "" { return false; }
+    return keychain_set(key_name(provider), trim(key));
+}
+
+pub fn forget_key(provider: str) -> bool uses Secret {
+    return keychain_delete(key_name(provider));
+}
+
+// ---- the project ----------------------------------------------------------------
+
+pub fn choose_project() -> str uses Pick, Env, Fs, Alloc {
+    let root = pick_folder("Open a Vow project");
+    if root == "" { return ""; }
+    var s = settings();
+    s.root = root;
+    let ok = save_settings(s);
+    return root;
+}
+
+fn skip_dir(name: str) -> bool
+  example skip_dir(".git")
+  example skip_dir("node_modules")
+  example not skip_dir("lib")
+{
+    return starts_with(name, ".") or name == "node_modules" or name == "dist" or name == "build";
+}
+
+// The project's .vow files, two folders deep at most, as paths relative to root.
+pub fn files(root: str) -> List[str] uses Fs(read), Alloc {
+    var out = list(str);
+    for a in list_dir(root) {
+        if ends_with(a, ".vow") { out.push(a); }
+        else if not skip_dir(a) and is_dir(f"{root}/{a}") {
+            for b in list_dir(f"{root}/{a}") {
+                if ends_with(b, ".vow") { out.push(f"{a}/{b}"); }
+                else if not skip_dir(b) and is_dir(f"{root}/{a}/{b}") {
+                    for c in list_dir(f"{root}/{a}/{b}") {
+                        if ends_with(c, ".vow") { out.push(f"{a}/{b}/{c}"); }
+                    }
+                }
+            }
+        }
+    }
+    return out;
+}
+
+fn path_of(root: str, rel: str) -> str uses Alloc
+  requires safe_rel(rel)
+  example path_of("/p", "lib/a.vow") == "/p/lib/a.vow"
+{
+    return f"{root}/{rel}";
+}
+
+fn vowc_cmd(s: Settings, args: str) -> str uses Alloc
+  example vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", }, "check 'a.vow'") == "'vowc' check 'a.vow' 2>&1"
+{
+    return f"{shell_quote(s.vowc)} {args} 2>&1";
+}
+
+// Every function in a file: its header, its body and what vowc says it may do.
+pub fn functions(root: str, rel: str) -> List[Fn] uses Env, Fs(read), Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = path_of(root, rel);
+    let text = read_file(path);
+    let manifest = run(vowc_cmd(s, f"manifest {shell_quote(path)}"));
+    var out = list(Fn);
+    for p in parts(text) {
+        var may = "";
+        var req = 0;
+        var ens = 0;
+        var ex = 0;
+        if json_valid(manifest) {
+            for i in 0..json_len(manifest, "") {
+                if json_str(manifest, f"{i}.name", "") == p.name {
+                    var mays = list(str);
+                    for j in 0..json_len(manifest, f"{i}.may") { mays.push(json_str(manifest, f"{i}.may.{j}", "")); }
+                    may = join(mays, "; ");
+                    req = json_len(manifest, f"{i}.requires");
+                    ens = json_len(manifest, f"{i}.ensures");
+                    ex = json_len(manifest, f"{i}.examples");
+                }
+            }
+        }
+        let body = body_of(text, p.name);
+        out.push(Fn { name: p.name, header: header_of(text, p.name), body: body, may: may, line: p.open + 1,
+                      unwritten: unwritten(body), n_requires: req, n_ensures: ens, n_examples: ex, });
+    }
+    return out;
+}
+
+fn check_file(s: Settings, path: str) -> List[Problem] uses Proc, Alloc {
+    return problems(run(vowc_cmd(s, f"check {shell_quote(path)}")));
+}
+
+// Puts a header back in its file (a new function when name is ""), then checks the file.
+pub fn save_header(root: str, rel: str, name: str, header: str) -> Saved uses Env, Fs, Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = path_of(root, rel);
+    let text = try_read_file(path, "");
+    var next = "";
+    if name == "" { next = add_header(text, header); }
+    else { next = put(text, name, trim(header), body_of(text, name)); }
+    write_file(path, next);
+    let ps = check_file(s, path);
+    return Saved { ok: not has_error(ps), problems: ps, };
+}
+
+// How many deliberate changes to each body the tests catch (runs the tests).
+pub fn strength(root: str, rel: str) -> List[Strength] uses Env, Fs(read), Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    var out = list(Strength);
+    for l in lines(run(vowc_cmd(s, f"review --strength {shell_quote(path_of(root, rel))}"))) {
+        let st = strength_of(l);
+        if st.name != "" { out.push(st); }
+    }
+    return out;
+}
+
+// ---- the model ------------------------------------------------------------------
+
+struct Reply { ok: bool, text: str, }
+
+fn ask_model(s: Settings, system: str, prompt: str) -> Reply uses Model, Alloc {
+    var c = chat_new(system);
+    c = chat_model(c, model_name(s.provider, s.model));
+    c = chat_add(c, "user", prompt);
+    let t = chat_turn(c, list(str));
+    if t.stop == "error" { return Reply { ok: false, text: t.text, }; }
+    return Reply { ok: true, text: t.text, };
+}
+
+// The Vow guide for the model: the project's own AGENTS.md, else the one this vowc writes into new
+// projects (made once in a folder beside the settings), so it always matches the compiler in use.
+fn guide(root: str, s: Settings) -> str uses Env, Fs, Proc, Alloc {
+    var g = try_read_file(f"{root}/AGENTS.md", "");
+    if g == "" {
+        let spare = f"{settings_path()}-guide";
+        g = try_read_file(f"{spare}/AGENTS.md", "");
+        if g == "" {
+            let made = run(vowc_cmd(s, f"new {shell_quote(spare)}"));
+            g = try_read_file(f"{spare}/AGENTS.md", "");
+        }
+    }
+    if g.len > 90000 { return g[0..90000]; }
+    return g;
+}
+
+// The next clause the model would add to a header, or "" if it has none.
+pub fn complete(root: str, rel: str, header: str) -> str uses Env, Fs(read), Model, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let text = try_read_file(path_of(root, rel), "");
+    let system = "You help a person write Vow function headers. A header is the fn line and its clauses: uses, requires, ensures and example. Suggest the one clause that would most tighten what a body may do: usually an example for a case the header does not cover yet, or an ensures. Reply with that one line only, indented two spaces, and nothing else.";
+    let r = ask_model(s, system, f"The file:\n```vow\n{text}\n```\n\nThe header being written:\n```vow\n{header}\n```");
+    if not r.ok { return ""; }
+    return clause_from(r.text);
+}
+
+// The model writes one function's body, until vowc check and vowc test pass or TRIES runs out.
+// A body that never passes is taken back out, so the file is never left broken.
+pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc, Model, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = path_of(root, rel);
+    let original = read_file(path);
+    let header = header_of(original, name);
+    if header == "" { return Written { ok: false, tries: 0, why: f"no function called {name}", }; }
+    let system = f"You write the bodies of Vow functions. The person wrote the header; it is the contract, and vowc check and vowc test hold the body to it. Never change the header, and never write other functions. Reply with the body only, from {{ to }}, in one ```vow block.\n\nThe Vow guide:\n{guide(root, s)}";
+    var feedback = "";
+    var tries = 0;
+    while tries < TRIES {
+        tries += 1;
+        let current = read_file(path);
+        let r = ask_model(s, system, f"The file:\n```vow\n{current}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
+        if not r.ok {
+            write_file(path, original);
+            return Written { ok: false, tries: tries, why: r.text, };
+        }
+        let body = body_from(r.text);
+        if body == "" { feedback = "\n\nYour last reply had no body from { to }. Reply with the body in a ```vow block."; continue; }
+        write_file(path, put(original, name, header, body));
+        var ps = check_file(s, path);
+        if has_error(ps) {
+            let fixed = run(vowc_cmd(s, f"fix {shell_quote(path)}"));
+            ps = check_file(s, path);
+        }
+        if has_error(ps) {
+            var why = list(str);
+            for p in ps { why.push(f"line {p.line}: {p.code} {p.msg} {p.fix}"); }
+            feedback = f"\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
+            continue;
+        }
+        let tested = run(vowc_cmd(s, f"test {shell_quote(path)}"));
+        if last_status() != 0 and fails_for(tested, name) {
+            feedback = f"\n\nYour last body compiled but vowc test failed:\n{tested}\nWrite it again.";
+            continue;
+        }
+        return Written { ok: true, tries: tries, why: "", };
+    }
+    write_file(path, original);
+    return Written { ok: false, tries: tries, why: trim(feedback), };
+}
+
+// ---- git and GitHub ---------------------------------------------------------------
+
+fn git(root: str, args: str) -> str uses Proc, Alloc {
+    return trim(run(f"git -C {shell_quote(root)} {args} 2>&1"));
+}
+
+fn in_root(root: str, cmd: str) -> str uses Proc, Alloc {
+    return trim(run(f"cd {shell_quote(root)} && {cmd} 2>&1"));
+}
+
+fn base_branch(root: str) -> str uses Proc, Alloc {
+    let head = git(root, "symbolic-ref --short refs/remotes/origin/HEAD");
+    if last_status() == 0 and starts_with(head, "origin/") { return head[7..head.len]; }
+    return "main";
+}
+
+fn vow_args(root: str) -> str uses Fs(read), Alloc {
+    var qs = list(str);
+    for f in files(root) { qs.push(shell_quote(path_of(root, f))); }
+    return join(qs, " ");
+}
+
+// Where the project stands: branch, uncommitted files, what changed in power since the base, and its PR.
+pub fn git_state(root: str) -> Git uses Env, Fs(read), Proc, Alloc {
+    let s = settings();
+    let branch = git(root, "rev-parse --abbrev-ref HEAD");
+    if last_status() != 0 {
+        return Git { repo: false, branch: "", base: "", changed: 0, power: list(str), message: "", gh: false,
+                     pr_url: "", pr_title: "", checks: list(Check), comments: list(Comment), };
+    }
+    let base = base_branch(root);
+    let changed = lines(git(root, "status --porcelain")).len;
+    let power = power_lines(run(vowc_cmd(s, f"review {vow_args(root)} --base {shell_quote(base)}")));
+    let signed = run("gh auth status 2>&1");
+    let gh = last_status() == 0;
+    var g = Git { repo: true, branch: branch, base: base, changed: changed, power: power, message: commit_message(power),
+                  gh: gh, pr_url: "", pr_title: "", checks: list(Check), comments: list(Comment), };
+    if not gh or branch == base { return g; }
+    let pr = in_root(root, "gh pr view --json number,url,title,statusCheckRollup");
+    if not json_valid(pr) { return g; }
+    g.pr_url = json_str(pr, "url", "");
+    g.pr_title = json_str(pr, "title", "");
+    for i in 0..json_len(pr, "statusCheckRollup") {
+        var state = json_str(pr, f"statusCheckRollup.{i}.conclusion", "");
+        if state == "" { state = json_str(pr, f"statusCheckRollup.{i}.status", "PENDING"); }
+        g.checks.push(Check { name: json_str(pr, f"statusCheckRollup.{i}.name", ""), state: to_lower(state), });
+    }
+    let n = json_i64(pr, "number", 0);
+    let cs = in_root(root, f"gh api repos/{{owner}}/{{repo}}/pulls/{n}/comments");
+    if json_valid(cs) {
+        for i in 0..json_len(cs, "") {
+            let file = json_str(cs, f"{i}.path", "");
+            var fname = "";
+            if safe_rel(file) { fname = fn_at_line(try_read_file(path_of(root, file), ""), json_i64(cs, f"{i}.line", 0)); }
+            g.comments.push(Comment { file: file, fn_name: fname, who: json_str(cs, f"{i}.user.login", ""),
+                                      body: json_str(cs, f"{i}.body", ""), });
+        }
+    }
+    return g;
+}
+
+pub fn new_branch(root: str, name: str) -> str uses Proc, Alloc
+  requires branch_ok(name)
+{
+    return git(root, f"switch -c {shell_quote(name)}");
+}
+
+// Commits the project's .vow files and their test records, nothing else.
+pub fn commit(root: str, message: str) -> str uses Fs(read), Proc, Alloc {
+    if trim(message) == "" { return "Write a commit message first."; }
+    var paths = list(str);
+    for f in files(root) {
+        paths.push(shell_quote(f));
+        let rec = f"{f[0..f.len - 4]}.tested.json";
+        if file_exists(path_of(root, f)) and file_exists(f"{root}/{rec}") { paths.push(shell_quote(rec)); }
+    }
+    let added = git(root, f"add -- {join(paths, " ")}");
+    return git(root, f"commit -m {shell_quote(trim(message))}");
+}
+
+// Pushes the branch and opens a pull request whose body is vowc's review of what changed.
+pub fn open_pr(root: str, title: str) -> str uses Env, Fs, Proc, Alloc {
+    if trim(title) == "" { return "Give the pull request a title first."; }
+    let s = settings();
+    let base = base_branch(root);
+    let pushed = git(root, "push -u origin HEAD");
+    if last_status() != 0 { return pushed; }
+    let body = run(vowc_cmd(s, f"review {vow_args(root)} --base {shell_quote(base)} --markdown"));
+    let note = f"{settings_path()}.pr.md";
+    write_file(note, body);
+    let made = in_root(root, f"gh pr create --base {shell_quote(base)} --title {shell_quote(trim(title))} --body-file {shell_quote(note)}");
+    write_file(note, "");
+    return made;
+}
+
+pub fn open_link(url: str) -> bool uses Open {
+    return open_url(url);
+}

@@ -1,0 +1,223 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "main.vow": "9c43cb9d3e674019b6b5da3b12cd165dd4836b8a4b7ea5d37c452c18905728a3",
+  "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
+  "reading.vow": "ad1160853e9a3367ade122ef944774ce497188d8630b29f1de9dda0062dff320"
+ },
+ "fns": {
+  "key_name": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "skip_dir": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "path_of": {
+   "file": "main.vow",
+   "requires": [
+    [1, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 1
+  },
+  "vowc_cmd": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "functions": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "save_header": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "strength": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "complete": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "write_body": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "new_branch": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "fn_name": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "brace_delta": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "opens_body": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "parts": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "find_part": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "join_lines": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "header_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "body_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "put": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "add_header": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "unwritten": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "fn_at_line": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "safe_rel": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 9
+  },
+  "branch_ok": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "strength_of": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "power_lines": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "commit_message": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "problems": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "has_error": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "body_from": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "clause_from": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "model_name": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "fails_for": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  }
+ }
+}

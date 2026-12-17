@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Altar: you write the header, the model writes the body</title>
+<meta name="description" content="Altar is an editor for Vow where you write only function headers. A model of your choice writes the bodies, and vowc check and vowc test hold every one to its header. Git and GitHub built in. An Odokai app, written in Vow.">
+<link rel="icon" href="favicon.png">
+<meta property="og:title" content="Altar">
+<meta property="og:description" content="You write the header. The model writes the body.">
+<meta property="og:image" content="https://helloodokai.github.io/altar/img/app.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0d0c">
+<style>
+:root {
+  --bg: #0b0d0c; --ink: #e8ece9; --dim: #8a9390; --mute: #5b6461; --line: rgba(232,236,233,.08);
+  --tile: #111513; --green: #32cd32; --amber: #e0b354;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.2,.7,.1,1);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+a { color: inherit; }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+h1, h2, h3 { margin: 0; letter-spacing: -.035em; line-height: 1.04; font-weight: 600; }
+.eyebrow { font-size: 12.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--green); margin-bottom: 18px; }
+.mid { font-size: clamp(34px, 4.6vw, 60px); }
+.lede { font-size: clamp(18px, 1.8vw, 22px); line-height: 1.5; color: var(--dim); max-width: 640px; }
+.lede b { color: var(--ink); font-weight: 500; }
+code { font-family: var(--mono); font-size: .88em; }
+
+nav { position: fixed; inset: 0 0 auto; z-index: 50; backdrop-filter: saturate(160%) blur(20px); -webkit-backdrop-filter: saturate(160%) blur(20px);
+  background: rgba(11,13,12,.72); border-bottom: 1px solid var(--line); }
+nav .wrap { height: 54px; display: flex; align-items: center; gap: 28px; font-size: 14px; }
+nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; text-decoration: none; margin-right: auto; font-size: 16px; }
+nav .brand img { width: 26px; }
+nav a { text-decoration: none; color: #c1c9c5; transition: color .2s; } nav a:hover { color: #fff; }
+nav .get { color: var(--green); border: 1px solid rgba(50,205,50,.45); padding: 6px 14px; }
+nav .get:hover { background: var(--green); color: var(--bg); }
+
+.hero { position: relative; padding: 150px 24px 0; text-align: center; overflow: hidden; }
+.hero::before { content: ""; position: absolute; inset: 0; background:
+  radial-gradient(600px 300px at 50% 18%, rgba(50,205,50,.10), transparent 70%),
+  radial-gradient(circle at 1px 1px, rgba(232,236,233,.07) 1px, transparent 0) 0 0 / 28px 28px;
+  -webkit-mask-image: linear-gradient(#000 30%, transparent 80%); mask-image: linear-gradient(#000 30%, transparent 80%); pointer-events: none; }
+.hero .icon { width: 104px; margin: 0 auto 30px; position: relative; filter: drop-shadow(0 24px 40px rgba(0,0,0,.7)); }
+.hero h1 { font-size: clamp(46px, 7.6vw, 104px); position: relative; }
+.hero h1 em { font-style: normal; color: var(--green); }
+.hero h1 span { display: block; color: var(--dim); }
+.hero .lede { margin: 28px auto 38px; position: relative; }
+.ctas { display: flex; gap: 12px; justify-content: center; position: relative; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 12px 22px; font-size: 15px; font-weight: 500; text-decoration: none; border: 1px solid var(--line); transition: all .2s var(--ease); }
+.btn:hover { border-color: rgba(232,236,233,.3); }
+.btn.go { background: var(--green); color: #061006; border-color: var(--green); }
+.btn.go:hover { background: #48dc48; }
+.stage { perspective: 1800px; margin: 80px auto 0; max-width: 1112px; padding: 0; position: relative; z-index: 2; }
+.tilt { transform-origin: 50% 0; transform: rotateX(var(--rx, 20deg)) scale(var(--s, .9)); will-change: transform;
+  box-shadow: 0 70px 140px -30px rgba(0,0,0,.95), 0 0 0 1px rgba(232,236,233,.09); }
+
+.statement { padding: 190px 0 150px; }
+.statement p { font-size: clamp(30px, 4.6vw, 60px); font-weight: 600; letter-spacing: -.03em; line-height: 1.14; margin: 0; max-width: 1000px; }
+.statement p .g { color: var(--green); }
+.statement p .d { color: var(--mute); }
+
+.feature { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 70px; align-items: center; padding: 70px 24px; }
+.feature.flip { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); }
+.feature.flip .words { order: 2; }
+.feature .lede { margin-top: 22px; font-size: 18px; }
+.feature ul { list-style: none; padding: 0; margin: 26px 0 0; color: var(--dim); font-size: 15.5px; }
+.feature li { padding: 10px 0 10px 22px; border-top: 1px solid var(--line); position: relative; }
+.feature li::before { content: ""; position: absolute; left: 0; top: 19px; width: 8px; height: 8px; background: var(--green); }
+.feature li b { color: var(--ink); font-weight: 500; }
+.crop { overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 90px -30px rgba(0,0,0,.9); background: #0b0d0c; }
+.crop img { max-width: none; }
+.crop.narrow { width: 100%; max-width: 380px; justify-self: center; }
+
+.loop { padding: 90px 0; }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-top: 46px; }
+.step { background: var(--bg); padding: 30px 26px 34px; }
+.step .num { font: 13px var(--mono); color: var(--green); }
+.step h3 { font-size: 21px; letter-spacing: -.02em; margin: 14px 0 10px; }
+.step p { color: var(--dim); font-size: 15px; margin: 0; }
+
+.models { padding: 90px 0; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 46px; }
+.tile { background: var(--tile); border: 1px solid var(--line); padding: 30px 28px; transition: border-color .3s, transform .3s var(--ease); }
+.tile:hover { border-color: rgba(50,205,50,.35); transform: translateY(-3px); }
+.tile h3 { font-size: 22px; letter-spacing: -.02em; }
+.tile .m { font: 13px var(--mono); color: var(--green); margin: 8px 0 14px; }
+.tile p { color: var(--dim); font-size: 15px; margin: 0; }
+
+.safe { padding: 90px 0; }
+.rules { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 60px; margin-top: 40px; }
+.rule { padding: 22px 0; border-top: 1px solid var(--line); }
+.rule h3 { font-size: 18px; letter-spacing: -.01em; margin-bottom: 6px; }
+.rule p { margin: 0; color: var(--dim); font-size: 15.5px; }
+
+.build { padding: 90px 0 120px; }
+.term { background: #070908; border: 1px solid var(--line); margin-top: 36px; max-width: 820px; }
+.term .bar { display: flex; gap: 7px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.term .bar i { width: 10px; height: 10px; background: #1f2523; display: block; }
+.term pre { margin: 0; padding: 22px 24px; font: 14px/1.85 var(--mono); color: var(--ink); overflow-x: auto; }
+.term .c { color: var(--mute); } .term .p { color: var(--green); }
+.build .small { color: var(--dim); font-size: 15px; margin-top: 18px; max-width: 760px; }
+
+footer { border-top: 1px solid var(--line); padding: 40px 0 60px; color: var(--mute); font-size: 14px; }
+footer .wrap { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+footer a { text-decoration: none; color: var(--dim); } footer a:hover { color: var(--ink); }
+footer .grow { flex: 1; }
+
+.reveal { opacity: 0; transform: translateY(26px); transition: opacity 1s var(--ease), transform 1s var(--ease); }
+.reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; transition: none; } .tilt { transform: none !important; } }
+@media (max-width: 900px) {
+  .feature, .feature.flip { grid-template-columns: 1fr; gap: 36px; } .feature.flip .words { order: 0; }
+  .steps { grid-template-columns: 1fr 1fr; } .tiles, .rules { grid-template-columns: 1fr; }
+  nav .hide { display: none; } .statement { padding: 120px 0 90px; }
+}
+@media (max-width: 520px) { .steps { grid-template-columns: 1fr; } .hero { padding-top: 120px; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="#"><img src="favicon.png" alt="">Altar</a>
+  <a class="hide" href="#how">How it works</a>
+  <a class="hide" href="#git">Git</a>
+  <a class="hide" href="#models">Models</a>
+  <a class="get" href="#build">Get Altar</a>
+</div></nav>
+
+<header class="hero">
+  <img class="icon" src="favicon-big.png" alt="">
+  <div class="eyebrow">An Odokai app, written in Vow</div>
+  <h1>You write the <em>header</em>.<span>The model writes the body.</span></h1>
+  <p class="lede">Altar is an editor for <a href="https://helloodokai.github.io/vow/">Vow</a> where you only write what a function <b>may touch</b> and what it <b>promises</b>. A model of your choice writes the code, and the compiler holds every line of it to your header.</p>
+  <div class="ctas"><a class="btn go" href="#build">Get Altar</a><a class="btn" href="#how">See how it works</a></div>
+  <div class="stage"><img class="tilt" id="tilt" src="img/app.jpg" alt="Altar: a function's header in the editor, what it may do, how strong its tests are, and its pull request." width="2400" height="1466"></div>
+</header>
+
+<section class="statement"><div class="wrap">
+  <p class="reveal">A Vow header is a promise you can read in ten seconds. <span class="g">Altar lets you write only the promises,</span> <span class="d">and never accepts code that breaks one.</span></p>
+</div></section>
+
+<section class="feature wrap" id="how">
+  <div class="words reveal">
+    <div class="eyebrow">Headers</div>
+    <h2 class="mid">Say what it may do. Pin down what it does.</h2>
+    <p class="lede">Write the fn line, its effects, its <code>requires</code> and <code>ensures</code>, and a few examples. As you pause, the model suggests the clause that would hold the body tightest. <b>Tab</b> takes it.</p>
+    <ul>
+      <li><b>May do</b>, in plain English, straight from vowc: “changes the database; network only to api.stripe.com”.</li>
+      <li><b>Strength</b>: how many deliberate changes to the body your examples would catch. Amber means add a case.</li>
+      <li><b>Problems</b> from <code>vowc check</code> under the header the moment you save, with the fix vowc suggests.</li>
+    </ul>
+  </div>
+  <div class="crop reveal" style="aspect-ratio: 1333 / 760"><img src="img/app.jpg" alt="" style="width: 180.05%; margin: -12.53% 0 0 -35.03%"></div>
+</section>
+
+<section class="loop" id="loop"><div class="wrap">
+  <div class="eyebrow reveal">Bodies</div>
+  <h2 class="mid reveal">Held to the header, or not kept at all.</h2>
+  <div class="steps reveal">
+    <div class="step"><div class="num">01</div><h3>Ask</h3><p>The model gets the file, the header and the Vow guide for the compiler you use, and writes only that body.</p></div>
+    <div class="step"><div class="num">02</div><h3>Check</h3><p><code>vowc check</code> and <code>vowc fix</code>. Every error goes back to the model with the line and the fix.</p></div>
+    <div class="step"><div class="num">03</div><h3>Test</h3><p><code>vowc test</code> runs your examples, contracts and generated inputs against it.</p></div>
+    <div class="step"><div class="num">04</div><h3>Keep or put back</h3><p>Passes, and it stays. Four misses, and your file is exactly as it was, with the reason.</p></div>
+  </div>
+</div></section>
+
+<section class="feature flip wrap" id="git">
+  <div class="words reveal">
+    <div class="eyebrow">Git and GitHub</div>
+    <h2 class="mid">Review power, not lines.</h2>
+    <p class="lede">Altar shows what changed in what each function <b>may do</b> since your base branch, and builds the commit message from it.</p>
+    <ul>
+      <li><b>Branch, commit, push</b> without leaving the header. Only your .vow files and their test records are committed.</li>
+      <li><b>Pull requests</b> open with <code>vowc review --base</code> as the body, so reviewers see the change in power first.</li>
+      <li><b>Checks and comments</b> come back into the app. A review comment shows on the function it's about.</li>
+    </ul>
+  </div>
+  <div class="crop narrow reveal" style="aspect-ratio: 486 / 780"><img src="img/app.jpg" alt="" style="width: 493.83%; margin: -117.28% 0 0 -394.03%"></div>
+</section>
+
+<section class="models" id="models"><div class="wrap">
+  <div class="eyebrow reveal">Models</div>
+  <h2 class="mid reveal">Bring the model you trust.</h2>
+  <div class="tiles reveal">
+    <div class="tile"><h3>Anthropic</h3><div class="m">claude-opus-5-5</div><p>Claude by name. Paste a key once and it's kept in your system keychain.</p></div>
+    <div class="tile"><h3>OpenAI</h3><div class="m">gpt-5</div><p>Any OpenAI model by name, with its key in the keychain too.</p></div>
+    <div class="tile"><h3>Ollama</h3><div class="m">qwen3-coder · gemma4</div><p>On your own computer. No key, and your code never leaves the machine.</p></div>
+  </div>
+</div></section>
+
+<section class="safe"><div class="wrap">
+  <div class="eyebrow reveal">Safe by design</div>
+  <h2 class="mid reveal">It can only touch what it says.</h2>
+  <div class="rules reveal">
+    <div class="rule"><h3>Only .vow files, only in your project</h3><p>Every path the page sends is checked: relative, no <code>..</code>, ending in .vow.</p></div>
+    <div class="rule"><h3>Never a broken file</h3><p>A body that doesn't pass check and test is taken back out.</p></div>
+    <div class="rule"><h3>No GitHub token</h3><p>GitHub goes through <code>gh</code>, signed in by you. Altar never holds the token.</p></div>
+    <div class="rule"><h3>Keys stay in the keychain</h3><p>macOS Keychain, Windows Credential Manager or Linux Secret Service. They never reach the page.</p></div>
+    <div class="rule"><h3>Its own header is honest</h3><p>Altar is written in Vow. Run <code>vowc review main.vow</code> and see every place it runs a program, calls a model or writes a file.</p></div>
+    <div class="rule"><h3>Mac, Windows and Linux</h3><p>One Vow program in each system's own window: WebKit, WebView2 or WebKitGTK.</p></div>
+  </div>
+</div></section>
+
+<section class="build" id="build"><div class="wrap">
+  <div class="eyebrow reveal">Get Altar</div>
+  <h2 class="mid reveal">Build it with Vow.</h2>
+  <div class="term reveal"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c"># Vow, at the version Altar is built with</span>
+<span class="p">$</span> git clone https://github.com/helloodokai/altar &amp;&amp; cd altar
+<span class="p">$</span> git clone https://github.com/helloodokai/vow ../vow
+<span class="p">$</span> git -C ../vow checkout "$(cat VOW_REF)"
+<span class="c"># test it, then open it</span>
+<span class="p">$</span> ../vow/bin/vowc test main.vow
+<span class="p">$</span> ../vow/bin/vowc run main.vow --app</pre></div>
+  <p class="small reveal">To keep it, <code>vowc build main.vow --app --release</code> gives Altar.app on a Mac, Altar.exe on Windows and one executable on Linux. For pull requests, install <a href="https://cli.github.com">GitHub's gh</a> and run <code>gh auth login</code> once.</p>
+</div></section>
+
+<footer><div class="wrap">
+  <span>Altar is an <a href="https://odok.ai">Odokai</a> app, written in <a href="https://helloodokai.github.io/vow/">Vow</a>.</span>
+  <span class="grow"></span>
+  <a href="https://helloodokai.github.io/vow/built-with.html">Built with Vow</a>
+  <a href="https://github.com/helloodokai/altar">Source</a>
+</div></footer>
+
+<script>
+const io = new IntersectionObserver((es) => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .15 });
+document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+const tilt = document.getElementById("tilt");
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const go = () => { const r = tilt.getBoundingClientRect(), t = Math.min(1, Math.max(0, 1 - r.top / innerHeight * 1.25));
+    tilt.style.setProperty("--rx", (20 * (1 - t)).toFixed(2) + "deg"); tilt.style.setProperty("--s", (.9 + .1 * t).toFixed(3)); };
+  addEventListener("scroll", go, { passive: true }); go();
+}
+</script>
+</body>
+</html>

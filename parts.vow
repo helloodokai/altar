@@ -1,0 +1,206 @@
+// Reading a Vow file as headers and bodies, without the compiler.
+// A function is its doc comment, its header (the fn line and its clauses) and its body (from { to }).
+// Every function here is pure, so the examples pin it all down.
+
+pub struct Part { name: str, first: i64, open: i64, last: i64, }
+
+// The function a line starts, or "" if it starts none.
+pub fn fn_name(line: str) -> str
+  example fn_name("fn add(a: i64) -> i64") == "add"
+  example fn_name("pub fn refund(o: Order) -> Refund") == "refund"
+  example fn_name("    fn inner()") == ""
+  example fn_name("// fn add(") == ""
+  example fn_name("fn") == ""
+{
+    var rest = "";
+    if starts_with(line, "pub fn ") { rest = line[7..line.len]; }
+    else if starts_with(line, "fn ") { rest = line[3..line.len]; }
+    else { return ""; }
+    let paren = find(rest, "(");
+    if paren < 1 { return ""; }
+    return trim(rest[0..paren]);
+}
+
+// How much a line changes the depth of { }, leaving out text in quotes and after //.
+pub fn brace_delta(line: str) -> i64
+  example brace_delta("{") == 1
+  example brace_delta("}") == -1
+  example brace_delta("    if x { y(); }") == 0
+  example brace_delta("    let s = \"{\"; // }") == 0
+  example brace_delta("    let s = \"a\\\"{\";") == 0
+  example brace_delta("    let c = f\"{{\";") == 0
+  example brace_delta("a / b {") == 1
+  example brace_delta("{ // }") == 1
+  example brace_delta("{x/") == 1
+  example brace_delta("\"\\\\\" {") == 1
+{
+    var d = 0;
+    var quoted = false;
+    var i = 0;
+    while i < line.len {
+        let c = line[i];
+        if quoted {
+            if c == 92u8 { i += 1; }
+            else if c == 34u8 { quoted = false; }
+        } else {
+            if c == 34u8 { quoted = true; }
+            else if c == 47u8 and i + 1 < line.len and line[i + 1] == 47u8 { return d; }
+            else if c == 123u8 { d += 1; }
+            else if c == 125u8 { d -= 1; }
+        }
+        i += 1;
+    }
+    return d;
+}
+
+// Whether a header line opens the body: a lone "{", or the fn line itself ending in "{".
+fn opens_body(line: str, is_fn_line: bool) -> bool
+  example opens_body("{", false)
+  example opens_body("fn f() -> i64 {", true)
+  example not opens_body("  example f() == 1", false)
+  example not opens_body("  requires x > 0", false)
+{
+    let t = trim(line);
+    if t == "{" { return true; }
+    return is_fn_line and ends_with(t, "{");
+}
+
+// Every top-level function in the text: where its doc comment starts, where its body opens and ends.
+pub fn parts(text: str) -> List[Part]
+  example parts("fn a() -> i64\n{\n    return 1;\n}\n").len == 1
+  example parts("// one\nfn a() -> i64\n{\n    return 1;\n}\n")[0].first == 0
+  example parts("// one\nfn a() -> i64\n{\n    return 1;\n}\n")[0].open == 2
+  example parts("fn a() {\n    if x { y(); }\n}\nfn b() {\n}\n")[1].name == "b"
+  example parts("fn a() {\n    if x { y(); }\n}\nfn b() {\n}\n")[0].last == 2
+  example parts("struct S { a: i64, }\n").len == 0
+  example parts("fn a()\n").len == 0
+  example parts("fn a() {\n    x();\n").len == 1
+  example parts("fn a() {\n    x();\n")[0].last == 1
+  example parts("fn a() {\n    if x {\n    }\n}\n")[0].last == 3
+{
+    let ls = lines(text);
+    var out = list(Part);
+    var i = 0;
+    while i < ls.len {
+        let name = fn_name(ls[i]);
+        if name == "" { i += 1; continue; }
+        var first = i;
+        while first > 0 and starts_with(trim(ls[first - 1]), "//") { first -= 1; }
+        var open = i;
+        while open < ls.len and not opens_body(ls[open], open == i) { open += 1; }
+        if open == ls.len { return out; }
+        var depth = brace_delta(ls[open]);
+        var last = open;
+        while depth > 0 and last + 1 < ls.len {
+            last += 1;
+            depth += brace_delta(ls[last]);
+        }
+        out.push(Part { name: name, first: first, open: open, last: last, });
+        i = last + 1;
+    }
+    return out;
+}
+
+fn find_part(text: str, name: str) -> Part
+  example find_part("fn a() {\n}\n", "a").open == 0
+  example find_part("fn a() {\n}\n", "b").open == -1
+  example find_part("fn a() {\n}\n", "b").first == -1
+  example find_part("fn a() {\n}\n", "b").last == -1
+{
+    for p in parts(text) {
+        if p.name == name { return p; }
+    }
+    return Part { name: "", first: -1, open: -1, last: -1, };
+}
+
+fn join_lines(ls: List[str], from: i64, to: i64) -> str
+  example join_lines(lines("a\nb\nc"), 0, 2) == "a\nb"
+  example join_lines(lines("a\nb"), 1, 1) == ""
+{
+    var xs = list(str);
+    for i in from..to { xs.push(ls[i]); }
+    return join(xs, "\n");
+}
+
+// The header of a function: its doc comment, the fn line and the clauses, without the {.
+pub fn header_of(text: str, name: str) -> str
+  example header_of("// one\nfn a() -> i64\n  example a() == 1\n{\n    return 1;\n}\n", "a") == "// one\nfn a() -> i64\n  example a() == 1"
+  example header_of("fn a() -> i64 {\n    return 1;\n}\n", "a") == "fn a() -> i64"
+  example header_of("fn a() {\n}\n", "b") == ""
+  example header_of("fn a() -> i64{\n}\n", "a") == "fn a() -> i64"
+{
+    let p = find_part(text, name);
+    if p.open < 0 { return ""; }
+    let ls = lines(text);
+    let open = trim(ls[p.open]);
+    if open == "{" { return join_lines(ls, p.first, p.open); }
+    let fnline = ls[p.open];
+    let cut = trim(fnline[0..fnline.len - 1]);
+    if p.open == p.first { return cut; }
+    return f"{join_lines(ls, p.first, p.open)}\n{cut}";
+}
+
+// The body of a function, from { to }.
+pub fn body_of(text: str, name: str) -> str
+  example body_of("fn a() -> i64\n{\n    return 1;\n}\n", "a") == "{\n    return 1;\n}"
+  example body_of("fn a() -> i64 {\n    return 1;\n}\n", "a") == "{\n    return 1;\n}"
+{
+    let p = find_part(text, name);
+    if p.open < 0 { return ""; }
+    let ls = lines(text);
+    let rest = join_lines(ls, p.open + 1, p.last + 1);
+    return f"{{\n{rest}";
+}
+
+// The text with one function's header and body replaced; the rest is kept as it was.
+pub fn put(text: str, name: str, header: str, body: str) -> str
+  example put("fn a() {\n}\nfn b() {\n}\n", "a", "fn a() -> i64", "{\n    return 1;\n}") == "fn a() -> i64\n{\n    return 1;\n}\nfn b() {\n}\n"
+  example put("x\n", "zz", "fn z()", "{\n}") == "x\n"
+  example put("x\nfn a() {\n}\n", "a", "fn a()", "{\n}") == "x\nfn a()\n{\n}\n"
+{
+    let p = find_part(text, name);
+    if p.open < 0 { return text; }
+    let ls = lines(text);
+    let before = join_lines(ls, 0, p.first);
+    let after = join_lines(ls, p.last + 1, ls.len);
+    var out = "";
+    if before != "" { out = f"{before}\n"; }
+    out = f"{out}{header}\n{body}\n";
+    if after != "" { out = f"{out}{after}\n"; }
+    return out;
+}
+
+// A new function with an empty body, put at the end of the text.
+pub fn add_header(text: str, header: str) -> str
+  example add_header("fn a() {\n}\n", "fn b() -> i64") == "fn a() {\n}\n\nfn b() -> i64\n{\n    panic(\"not written yet\");\n}\n"
+  example add_header("", "fn b()") == "fn b()\n{\n    panic(\"not written yet\");\n}\n"
+{
+    let h = trim(header);
+    if trim(text) == "" { return f"{h}\n{{\n    panic(\"not written yet\");\n}}\n"; }
+    var t = text;
+    if not ends_with(t, "\n") { t = f"{t}\n"; }
+    return f"{t}\n{h}\n{{\n    panic(\"not written yet\");\n}}\n";
+}
+
+// Whether a body is still waiting for the agent.
+pub fn unwritten(body: str) -> bool
+  example unwritten("{\n    panic(\"not written yet\");\n}")
+  example not unwritten("{\n    return 1;\n}")
+{
+    return contains(body, "panic(\"not written yet\")");
+}
+
+// The function a line of the file belongs to, "" if none.
+pub fn fn_at_line(text: str, line: i64) -> str
+  example fn_at_line("// a\nfn a() {\n    x();\n}\n", 3) == "a"
+  example fn_at_line("// a\nfn a() {\n    x();\n}\n", 1) == "a"
+  example fn_at_line("x\nfn a() {\n}\n", 1) == ""
+  example fn_at_line("fn a() {\n}\nx\n", 2) == "a"
+  example fn_at_line("fn a() {\n}\nx\n", 3) == ""
+  example fn_at_line("x\nfn a() {\n}\n", 2) == "a"
+{
+    for p in parts(text) {
+        if line - 1 >= p.first and line - 1 <= p.last { return p.name; }
+    }
+    return "";
+}

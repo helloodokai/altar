@@ -1,0 +1,75 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "reading.vow": "ad1160853e9a3367ade122ef944774ce497188d8630b29f1de9dda0062dff320"
+ },
+ "fns": {
+  "safe_rel": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 9
+  },
+  "branch_ok": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "strength_of": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "power_lines": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "commit_message": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "problems": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "has_error": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "body_from": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "clause_from": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "model_name": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "fails_for": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  }
+ }
+}
