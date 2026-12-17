@@ -19,6 +19,9 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
   The contracts are committed first, then the model writes the bodies, `main` last, with a second pass for any body that needed a function not yet written.
   A contract too loose to hold any body (an `ensures` that only bounds the result) is handed back to you
   rather than retried. The project gets an `AGENTS.md`, so any agent that opens it later knows Vow.
+- **Review**: everything that changed since the last commit, one function at a time, contracts first. A changed
+  contract changes what was agreed, so it's shown apart from a body the model wrote or rewrote under the same
+  contract. Each card says what the function may do, whether its tests pass (or that it has none), and shows the diff.
 - **Headers**: as you pause, the model suggests the clause that would hold the body tightest; Tab takes it.
   Beside the header: what the function may do in plain English, its promises, and how many deliberate
   changes to the body its tests would catch.
@@ -83,6 +86,7 @@ model, install [Ollama](https://ollama.com) and pull one, for example `ollama pu
 - `project.vow`: reads a planned project out of the model's reply and checks project names. All pure.
 - `policy.vow`: reads and writes `vow.policy`, in plain words. All pure.
 - `forge.vow`: drafting headers, taking functions out, the training record. All pure.
+- `review.vow`: what changed in a file, function by function, and line diffs. All pure.
 - `update.vow`: Altar's version and how to compare it with a release. All pure.
 - `main.vow`: the functions the page calls (settings, files, the model, git and GitHub).
 - `ui/index.html`: the window.

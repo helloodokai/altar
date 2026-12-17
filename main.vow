@@ -10,6 +10,7 @@ import "update";
 import "forge";
 import "policy";
 import "project";
+import "review";
 
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, }
 pub struct Keys { anthropic: bool, openai: bool, }
@@ -21,6 +22,7 @@ pub struct Check { name: str, state: str, }
 pub struct ProjectDraft { files: List[DraftFile], rules: List[Rule], words: List[str], problems: List[str], why: str, }
 pub struct PolicyView { exists: bool, rules: List[Rule], words: List[str], breaches: List[Breach], }
 pub struct Comment { file: str, fn_name: str, who: str, body: str, }
+pub struct Changed { file: str, change: FnChange, may: str, tests: str, header_diff: List[DiffLine], body_diff: List[DiffLine], }
 pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str,
                  gh: bool, pr_url: str, pr_title: str, checks: List[Check], comments: List[Comment], }
 
@@ -626,6 +628,36 @@ pub fn git_state(root: str) -> Git uses Env, Fs(read), Proc, Alloc {
         }
     }
     return g;
+}
+
+// Every function changed since the last commit, with what it may do and whether its tests pass:
+// what a person reads before they commit what the model wrote. tests is "pass", "fail" or "none".
+pub fn review(root: str) -> List[Changed] uses Env, Fs(read), Proc, Alloc {
+    let s = settings();
+    var out = list(Changed);
+    for f in files(root) {
+        let now = read_file(path_of(root, f));
+        var was = git(root, f"show HEAD:{shell_quote(f)}");
+        if last_status() != 0 { was = ""; }
+        let cs = fn_changes(was, now);
+        if cs.len == 0 { continue; }
+        let tested = sh(vowc_cmd(s, f"test {shell_quote(path_of(root, f))}"));
+        var fns = map(str, Fn);
+        for x in functions(root, f) { fns.set(x.name, x); }
+        for c in cs {
+            var may = "";
+            var tests = "none";
+            if fns.has(c.name) {
+                let x = fns.get(c.name);
+                may = x.may;
+                if x.n_examples > 0 or x.n_ensures > 0 { tests = "pass"; }
+            }
+            if fails_for(tested, c.name) { tests = "fail"; }
+            out.push(Changed { file: f, change: c, may: may, tests: tests,
+                               header_diff: line_diff(c.old_header, c.header), body_diff: line_diff(c.old_body, c.body), });
+        }
+    }
+    return out;
 }
 
 pub fn new_branch(root: str, name: str) -> str uses Proc, Alloc
