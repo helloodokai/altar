@@ -24,7 +24,7 @@ pub fn safe_rel(rel: str) -> bool
 // A branch name made only of letters, digits and - _ / .
 pub fn branch_ok(name: str) -> bool
   example branch_ok("refunds")
-  example branch_ok("lewis/partial-refunds_2")
+  example branch_ok("sam/partial-refunds_2")
   example not branch_ok("")
   example not branch_ok("a b")
   example not branch_ok("-x")
