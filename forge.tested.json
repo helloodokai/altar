@@ -1,0 +1,118 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "forge.vow": "daf3733f8000e04423be714d88b201ec7df233551092ac3be06b2670030beb5e",
+  "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e"
+ },
+ "fns": {
+  "stubs_from": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "drop": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "keep_but_last": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "record_line": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "new_name": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "folder_of": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "fn_name": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "brace_delta": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "opens_body": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "parts": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "find_part": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "join_lines": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "header_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "body_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "put": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "add_header": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "unwritten": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "fn_at_line": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  }
+ }
+}

@@ -1,0 +1,106 @@
+// Making functions in volume: headers drafted from a description, a function taken out of a file, and the
+// record kept of every body that passes, as training data. Every function here is pure.
+
+import "parts";
+
+pub struct Attempt { body: str, why: str, }
+
+// The headers in a model's reply: every function it wrote, in ```vow blocks or bare, without its body.
+pub fn stubs_from(reply: str) -> List[str] uses Alloc
+  example stubs_from("```vow\nfn a(x: i64) -> i64\n  example a(1) == 2\n{\n    panic(\"not written yet\");\n}\n```").len == 1
+  example stubs_from("```vow\nfn a(x: i64) -> i64\n  example a(1) == 2\n{\n    panic(\"not written yet\");\n}\n```")[0] == "fn a(x: i64) -> i64\n  example a(1) == 2"
+  example stubs_from("Here:\n```vow\nfn a() {\n}\n\n// two\nfn b() {\n}\n```\n").len == 2
+  example stubs_from("Here:\n```vow\nfn a() {\n}\n\n// two\nfn b() {\n}\n```\n")[1] == "// two\nfn b()"
+  example stubs_from("no code here").len == 0
+{
+    var code = reply;
+    if contains(reply, "```") {
+        var blocks = list(str);
+        let pieces = split(reply, "```");
+        var i = 1;
+        while i < pieces.len {
+            let p = pieces[i];
+            let nl = find(p, "\n");
+            if nl >= 0 { blocks.push(p[nl + 1..p.len]); }
+            i += 2;
+        }
+        code = join(blocks, "\n");
+    }
+    var out = list(str);
+    for p in parts(code) { out.push(header_of(code, p.name)); }
+    return out;
+}
+
+// The text without one function (its doc comment, header and body) and the blank line after it.
+pub fn drop(text: str, name: str) -> str uses Alloc
+  example drop("fn a() {\n}\n\nfn b() {\n}\n", "a") == "fn b() {\n}\n"
+  example drop("fn a() {\n}\n\n// b\nfn b() {\n}\n", "b") == "fn a() {\n}\n"
+  example drop("fn a() {\n}\n", "zz") == "fn a() {\n}\n"
+{
+    var at = -1;
+    var first = 0;
+    var last = 0;
+    for p in parts(text) {
+        if p.name == name { at = p.open; first = p.first; last = p.last; }
+    }
+    if at < 0 { return text; }
+    let ls = lines(text);
+    var keep = list(str);
+    var i = 0;
+    while i < ls.len {
+        if i >= first and i <= last { i += 1; continue; }
+        if i == last + 1 and trim(ls[i]) == "" { i += 1; continue; }
+        keep.push(ls[i]);
+        i += 1;
+    }
+    while keep.len > 0 and trim(keep[keep.len - 1]) == "" { keep = keep_but_last(keep); }
+    if keep.len == 0 { return ""; }
+    return f"{join(keep, "\n")}\n";
+}
+
+fn keep_but_last(xs: List[str]) -> List[str] uses Alloc
+  example keep_but_last(list_of(["a", "b"])).len == 1
+{
+    var out = list(str);
+    for i in 0..xs.len - 1 { out.push(xs[i]); }
+    return out;
+}
+
+// One line of the training record: a header, the file the model saw it in, and the body vowc accepted,
+// with the attempts that failed on the way. One line, no newline at the end.
+pub fn record_line(when: str, project: str, file: str, name: str, header: str, context: str, body: str,
+                   model: str, misses: List[Attempt]) -> str uses Alloc
+  example json_str(record_line("2026-12-17", "p", "a.vow", "f", "fn f()", "ctx", "{\n}", "m", list(Attempt)), "body", "") == "{\n}"
+  example json_i64(record_line("2026-12-17", "p", "a.vow", "f", "fn f()", "ctx", "{\n}", "m", list_of([Attempt { body: "{x}", why: "E0101", }])), "tries", 0) == 2
+  example json_str(record_line("2026-12-17", "p", "a.vow", "f", "fn f()", "ctx", "{\n}", "m", list_of([Attempt { body: "{x}", why: "E0101", }])), "misses.0.why", "") == "E0101"
+  example not contains(record_line("d", "p", "a", "f", "h", "c", "b", "m", list(Attempt)), "\n")
+{
+    var ms = list(str);
+    for m in misses { ms.push(f"{{\"body\": {json_quote(m.body)}, \"why\": {json_quote(m.why)}}}"); }
+    return f"{{\"when\": {json_quote(when)}, \"project\": {json_quote(project)}, \"file\": {json_quote(file)}, \"name\": {json_quote(name)}, \"header\": {json_quote(header)}, \"context\": {json_quote(context)}, \"body\": {json_quote(body)}, \"model\": {json_quote(model)}, \"tries\": {misses.len + 1}, \"misses\": [{join(ms, ", ")}]}}";
+}
+
+// A file name the person may make: a safe relative path ending in .vow.
+pub fn new_name(rel: str) -> str uses Alloc
+  example new_name("money") == "money.vow"
+  example new_name("lib/money.vow") == "lib/money.vow"
+  example new_name("  x ") == "x.vow"
+{
+    let t = trim(rel);
+    if ends_with(t, ".vow") { return t; }
+    return f"{t}.vow";
+}
+
+// The folder part of a relative path, "" when it has none.
+pub fn folder_of(rel: str) -> str uses Alloc
+  example folder_of("lib/money.vow") == "lib"
+  example folder_of("a/b/c.vow") == "a/b"
+  example folder_of("main.vow") == ""
+{
+    var at = -1;
+    for i in 0..rel.len {
+        if rel[i] == 47u8 { at = i; }
+    }
+    if at < 0 { return ""; }
+    return rel[0..at];
+}
