@@ -87,6 +87,8 @@ pub fn rule_words(r: Rule) -> str uses Alloc
   example rule_words(Rule { effect: "Io", scope: "", file: "", }) == "print and read the terminal"
   example rule_words(Rule { effect: "Fs", scope: "read, \"data\"", file: "", }) == "read files in data"
   example rule_words(Rule { effect: "Fs", scope: "read, write", file: "", }) == "read and write files"
+  example rule_words(Rule { effect: "Fs", scope: "read, args", file: "", }) == "read files named on the command line"
+  example rule_words(Rule { effect: "Fs", scope: "read, args, \"data\"", file: "", }) == "read files named on the command line, and in data"
   example rule_words(Rule { effect: "Fs", scope: "", file: "", }) == "read and write any file"
   example rule_words(Rule { effect: "Net", scope: "\"api.stripe.com\"", file: "pay.vow", }) == "reach api.stripe.com, only in pay.vow"
   example rule_words(Rule { effect: "Net", scope: "", file: "", }) == "reach any host on the network"
@@ -98,14 +100,17 @@ pub fn rule_words(r: Rule) -> str uses Alloc
     if r.effect == "Fs" or r.effect == "Db" {
         var modes = list(str);
         var where = list(str);
+        var args = false;
         for p in ps {
-            if p == "read" or p == "write" { modes.push(p); } else { where.push(p); }
+            if p == "read" or p == "write" { modes.push(p); } else if p == "args" { args = true; } else { where.push(p); }
         }
         var verb = "read and write";
         if modes.len == 1 { verb = modes[0]; }
         var thing = "files";
         if r.effect == "Db" { thing = "the database"; }
-        if where.len > 0 { w = f"{verb} {thing} in {join(where, ", ")}"; }
+        if args and where.len > 0 { w = f"{verb} {thing} named on the command line, and in {join(where, ", ")}"; }
+        else if args { w = f"{verb} {thing} named on the command line"; }
+        else if where.len > 0 { w = f"{verb} {thing} in {join(where, ", ")}"; }
         else if modes.len == 0 and r.effect == "Fs" { w = "read and write any file"; }
         else { w = f"{verb} {thing}"; }
     } else if r.effect == "Net" {
@@ -178,6 +183,43 @@ pub fn rules_for(needs: List[Breach]) -> List[Rule] uses Alloc
         if b.need == "" or seen.has(b.need) { continue; }
         seen.set(b.need, true);
         out.push(need_rule(b.need));
+    }
+    return out;
+}
+
+// The rules a function's uses clause asks for (Alloc needs none): main's header, as a starting policy.
+pub fn uses_rules(header: str) -> List[Rule] uses Alloc
+  example uses_rules("fn main() uses Io, Fs(read, args), Alloc\n  requires true").len == 2
+  example uses_rules("fn main() uses Io, Fs(read, args), Alloc")[1].scope == "read, args"
+  example uses_rules("fn main() uses Net(\"a.com\", \"b.com\") timeout 10 {")[0].scope == "\"a.com\", \"b.com\""
+  example uses_rules("fn main() uses Alloc").len == 0
+  example uses_rules("fn main() {").len == 0
+{
+    var out = list(Rule);
+    let at = header.find(" uses ");
+    if at < 0 { return out; }
+    var rest = header[at + 6..header.len];
+    for stop in list_of(["\n", " {", "{", " timeout ", " retries "]) {
+        let s = rest.find(stop);
+        if s >= 0 { rest = rest[0..s]; }
+    }
+    var depth = 0;
+    var start = 0;
+    var i = 0;
+    while i <= rest.len {
+        var end = i == rest.len;
+        if not end {
+            let c = rest[i];
+            if c == 40u8 { depth += 1; }
+            if c == 41u8 { depth -= 1; }
+            end = c == 44u8 and depth == 0;
+        }
+        if end {
+            let need = trim(rest[start..i]).replace(" ", "");
+            if need != "" and need != "Alloc" { out.push(need_rule(need)); }
+            start = i + 1;
+        }
+        i += 1;
     }
     return out;
 }

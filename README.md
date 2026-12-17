@@ -13,6 +13,12 @@ Altar is an editor for Vow where you only write function headers: the fn line, w
 and what it promises (`requires`, `ensures`, `example`). A model of your choice writes the bodies, and
 `vowc check` and `vowc test` hold every one to its header.
 
+- **New project**: say what you are building. The model plans the files and every function's contract,
+  and `vowc check` checks the plan before you see it: contracts that don't compile go back to the model.
+  You review the files, the contracts and the policy in plain words; nothing is written until you create it.
+  The contracts are committed first, then the model writes the bodies, `main` last, with a second pass for any body that needed a function not yet written.
+  A contract too loose to hold any body (an `ensures` that only bounds the result) is handed back to you
+  rather than retried. The project gets an `AGENTS.md`, so any agent that opens it later knows Vow.
 - **Headers**: as you pause, the model suggests the clause that would hold the body tightest; Tab takes it.
   Beside the header: what the function may do in plain English, its promises, and how many deliberate
   changes to the body its tests would catch.
@@ -74,6 +80,9 @@ model, install [Ollama](https://ollama.com) and pull one, for example `ollama pu
 
 - `parts.vow`: reads a Vow file as headers and bodies, without the compiler. All pure.
 - `reading.vow`: reads what vowc, git and gh print. All pure.
+- `project.vow`: reads a planned project out of the model's reply and checks project names. All pure.
+- `policy.vow`: reads and writes `vow.policy`, in plain words. All pure.
+- `forge.vow`: drafting headers, taking functions out, the training record. All pure.
 - `update.vow`: Altar's version and how to compare it with a release. All pure.
 - `main.vow`: the functions the page calls (settings, files, the model, git and GitHub).
 - `ui/index.html`: the window.

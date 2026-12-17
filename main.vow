@@ -9,6 +9,7 @@ import "reading";
 import "update";
 import "forge";
 import "policy";
+import "project";
 
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, }
 pub struct Keys { anthropic: bool, openai: bool, }
@@ -17,6 +18,7 @@ pub struct Fn { name: str, header: str, body: str, may: str, line: i64, unwritte
 pub struct Saved { ok: bool, problems: List[Problem], }
 pub struct Written { ok: bool, tries: i64, why: str, misses: List[Attempt], }
 pub struct Check { name: str, state: str, }
+pub struct ProjectDraft { files: List[DraftFile], rules: List[Rule], words: List[str], problems: List[str], why: str, }
 pub struct PolicyView { exists: bool, rules: List[Rule], words: List[str], breaches: List[Breach], }
 pub struct Comment { file: str, fn_name: str, who: str, body: str, }
 pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str,
@@ -140,6 +142,16 @@ fn vowc_cmd(s: Settings, args: str) -> str uses Alloc
 }
 
 // Every function in a file: its header, its body and what vowc says it may do.
+// main is the entry point, so vowc lets it do anything; what bounds it is vow.policy, in plain words.
+fn main_may(root: str) -> str uses Fs(read), Alloc {
+    let text = try_read_file(policy_path(root), "");
+    if text == "" { return "anything: there is no vow.policy yet"; }
+    var words = list(str);
+    for r in parse_policy(text) { words.push(rule_words(r)); }
+    if words.len == 0 { return "nothing outside itself: vow.policy allows no effects"; }
+    return f"only what vow.policy allows: {join(words, "; ")}";
+}
+
 pub fn functions(root: str, rel: str) -> List[Fn] uses Env, Fs(read), Proc, Alloc
   requires safe_rel(rel)
 {
@@ -165,6 +177,7 @@ pub fn functions(root: str, rel: str) -> List[Fn] uses Env, Fs(read), Proc, Allo
                 }
             }
         }
+        if p.name == "main" { may = main_may(root); }
         let body = body_of(text, p.name);
         out.push(Fn { name: p.name, header: header_of(text, p.name), body: body, may: may, line: p.open + 1,
                       unwritten: unwritten(body), n_requires: req, n_ensures: ens, n_examples: ex, });
@@ -208,7 +221,8 @@ pub fn strength(root: str, rel: str) -> List[Strength] uses Env, Fs(read), Proc,
 
 struct Reply { ok: bool, text: str, }
 
-fn ask_model(s: Settings, system: str, prompt: str) -> Reply uses Model, Alloc {
+// A plan for a whole project can take a reasoning model minutes; the default 120 seconds cut it off.
+fn ask_model(s: Settings, system: str, prompt: str) -> Reply uses Model, Alloc timeout 600 {
     var c = chat_new(system);
     c = chat_model(c, model_name(s.provider, s.model));
     if s.provider == "ollama" { c = chat_think(c, false); }
@@ -291,6 +305,11 @@ fn write_loop(s: Settings, guide_text: str, path: str, name: str) -> Written use
             continue;
         }
         let tested = sh(vowc_cmd(s, f"test {shell_quote(path)}"));
+        let loose = contract_fault(tested, name);
+        if loose != "" {   // no body can fix a header that is too loose; that needs the person
+            write_file(path, original);
+            return Written { ok: false, tries: tries, why: f"The contract needs tightening, not the body: {loose}", misses: misses, };
+        }
         if last_status() != 0 and fails_for(tested, name) {
             misses.push(Attempt { body: body, why: tested, });
             feedback = f"\n\nYour last body compiled but vowc test failed:\n{tested}\nWrite it again.";
@@ -344,7 +363,7 @@ pub fn draft_headers(root: str, rel: str, want: str) -> List[str] uses Env, Fs, 
 {
     let s = settings();
     let text = try_read_file(path_of(root, rel), "");
-    let system = f"You design Vow functions. From what the person wants, write the headers of the functions it needs, small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and the requires, ensures and example clauses that pin down what its body must do: at least two examples each, with the edge cases. Give each the body {{\n    panic(\"not written yet\");\n}}. Don't repeat functions the file already has; you may call them. Reply with one ```vow block.\n\nThe Vow guide:\n{guide(root, s)}";
+    let system = f"You design Vow functions. From what the person wants, write the headers of the functions it needs, small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and the requires, ensures and example clauses that pin down what its body must do: at least two examples each, with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Give each the body {{\n    panic(\"not written yet\");\n}}. Don't repeat functions the file already has; you may call them. Reply with one ```vow block.\n\nThe Vow guide:\n{guide(root, s)}";
     let r = ask_model(s, system, f"The file {rel}:\n```vow\n{text}\n```\n\nWhat the person wants:\n{want}");
     if not r.ok { return list(str); }
     return stubs_from(r.text);
@@ -392,6 +411,83 @@ pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
     if folder_of(name) != "" { let made = make_dir(path_of(root, folder_of(name))); }
     write_file(path_of(root, name), "");
     return name;
+}
+
+// ---- a whole project from a description -------------------------------------------
+
+// The model drafts a project: its files with every function's header, bodies left unwritten, and the
+// policy it should live inside. Nothing is written until the person creates it.
+pub fn draft_project(want: str) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc {
+    let s = settings();
+    let g = guide("", s);
+    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
+    var r = ask_model(s, system, want);
+    if not r.ok { return ProjectDraft { files: list(DraftFile), rules: list(Rule), words: list(str), problems: list(str), why: r.text, }; }
+    var fs = draft_files(r.text);
+    var errs = plan_check(s, fs);
+    var round = 0;
+    while errs.len > 0 and round < 2 {   // the contracts must compile before anyone reviews them
+        round += 1;
+        let again = ask_model(s, system, f"{want}\n\nYour plan:\n{r.text}\n\nvowc check found these errors in it:\n{join(errs, "\n")}\nFix the headers and reply with the whole plan again, every file and the policy.");
+        if not again.ok or draft_files(again.text).len == 0 { break; }
+        r = again;
+        fs = draft_files(r.text);
+        errs = plan_check(s, fs);
+    }
+    var why = "";
+    if fs.len == 0 { why = "The model sent back no files. Try again, or say more about what it should do."; }
+    var rules = parse_policy(draft_policy(r.text));
+    if rules.len == 0 {   // no policy in the reply: start from what main says it uses
+        for f in fs { if f.rel == "main.vow" { rules = uses_rules(header_of(f.text, "main")); } }
+    }
+    var words = list(str);
+    for rule in rules { words.push(rule_words(rule)); }
+    return ProjectDraft { files: fs, rules: rules, words: words, problems: errs, why: why, };
+}
+
+// vowc check's errors in a plan, written to a scratch folder of its own; [] when it compiles.
+fn plan_check(s: Settings, fs: List[DraftFile]) -> List[str] uses Env, Fs, Proc, Alloc {
+    var all = "";
+    for f in fs { all = f"{all}{f.rel}\n{f.text}"; }
+    let dir = f"{settings_path()}-plans/{text_hash(all)}";
+    let made = make_dir(dir);
+    for f in fs {
+        if folder_of(f.rel) != "" { let sub = make_dir(path_of(dir, folder_of(f.rel))); }
+        write_file(path_of(dir, f.rel), f.text);
+    }
+    var seen = map(str, bool);
+    var errs = list(str);
+    for f in fs {
+        for e in plan_errors(sh(vowc_cmd(s, f"check {shell_quote(path_of(dir, f.rel))}")), dir) {
+            if not seen.has(e) { seen.set(e, true); errs.push(e); }
+        }
+    }
+    return errs;
+}
+
+// Where a new project should go.
+pub fn choose_parent() -> str uses Pick { return pick_folder("Where should the project go?"); }
+
+// Makes the project folder with its files, policy and a first commit, and opens it. The folder, or "" if
+// it already exists or the name won't do.
+pub fn create_project(parent: str, name: str, draft: ProjectDraft, want: str) -> str uses Env, Fs, Proc, Alloc {
+    if not project_name_ok(name) or parent == "" { return ""; }
+    let root = f"{parent}/{name}";
+    if file_exists(root) { return ""; }
+    let made = make_dir(root);
+    for f in draft.files {
+        if folder_of(f.rel) != "" { let sub = make_dir(path_of(root, folder_of(f.rel))); }
+        write_file(path_of(root, f.rel), f.text);
+    }
+    write_file(policy_path(root), policy_text(draft.rules));
+    var s = settings();
+    write_file(f"{root}/AGENTS.md", guide("", s));   // so an agent that opens the project later knows Vow
+    let init = git(root, "init -q");
+    let guided = git(root, "add AGENTS.md");
+    let done = commit(root, f"Headers for {name}\n\n{want}");
+    s.root = root;
+    let ok = save_settings(s);
+    return root;
 }
 
 // How well a model writes a body that already passes: on a copy of the project, the body is taken out and
