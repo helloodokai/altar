@@ -104,3 +104,30 @@ pub fn folder_of(rel: str) -> str uses Alloc
     if at < 0 { return ""; }
     return rel[0..at];
 }
+
+// vowc test's complaint about a function's header itself (an ensures that only bounds the result), or "".
+pub fn contract_fault(tested: str, name: str) -> str uses Alloc
+  example contract_fault("FAIL a.vow:3  fn usage: its ensures only bound the result, so a wrong body could keep them\n", "usage") == "its ensures only bound the result, so a wrong body could keep them"
+  example contract_fault("FAIL a.vow:3  fn usage: ensures #1 (x) was never reached by a test\n", "usage") == ""
+  example contract_fault("FAIL a.vow:3  fn other: its ensures only bound the result\n", "usage") == ""
+{
+    let mark = f"fn {name}: its ensures only bound";
+    for line in lines(tested) {
+        let at = find(line, mark);
+        if at >= 0 { return trim(line[at + name.len + 5..line.len]); }
+    }
+    return "";
+}
+
+// The headers of a file's pub functions, one after another: what other files may call.
+pub fn pub_headers(text: str) -> str uses Alloc
+  example pub_headers("pub fn a() -> i64\n{\n    return 1;\n}\n\nfn b() -> i64\n{\n    return 2;\n}\n") == "pub fn a() -> i64\n"
+  example pub_headers("fn b() -> i64\n{\n    return 2;\n}\n") == ""
+{
+    var out = "";
+    for p in parts(text) {
+        let h = header_of(text, p.name);
+        if starts_with(trim(h), "pub ") or contains(h, "\npub fn ") { out = f"{out}{h}\n"; }
+    }
+    return out;
+}

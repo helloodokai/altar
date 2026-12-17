@@ -1,0 +1,123 @@
+// A whole project drafted from a description: the model replies with one fenced block per file
+// (```vow path.vow) and one for the policy (```policy). Every function here is pure.
+
+import "reading";
+
+pub struct DraftFile { rel: str, text: str, }
+
+// The fenced blocks of a reply as (info line, code) pairs, flattened: info, code, info, code...
+fn blocks(reply: str) -> List[str] uses Alloc
+  example blocks("a\n```vow x.vow\nfn a() {}\n```\nb").len == 2
+  example blocks("a\n```vow x.vow\nfn a() {}\n```\nb")[0] == "vow x.vow"
+  example blocks("a\n```vow x.vow\nfn a() {}\n```\nb")[1] == "fn a() {}\n"
+  example blocks("no code").len == 0
+{
+    var out = list(str);
+    let pieces = split(reply, "```");
+    var i = 1;
+    while i < pieces.len {
+        let p = pieces[i];
+        let nl = find(p, "\n");
+        if nl >= 0 {
+            out.push(trim(p[0..nl]));
+            out.push(p[nl + 1..p.len]);
+        }
+        i += 2;
+    }
+    return out;
+}
+
+// The Vow files in a reply, by the path after ```vow; blocks with no path, or an unsafe one, are left out.
+pub fn draft_files(reply: str) -> List[DraftFile] uses Alloc
+  example draft_files("```vow main.vow\nfn main() {}\n```").len == 1
+  example draft_files("```vow main.vow\nfn main() {}\n```")[0].rel == "main.vow"
+  example draft_files("```vow main.vow\nfn main() {}\n```")[0].text == "fn main() {}\n"
+  example draft_files("```vow lib/money.vow\nfn a() {}\n```\n```vow main.vow\nfn main() {}\n```")[0].rel == "lib/money.vow"
+  example draft_files("```vow\nfn a() {}\n```").len == 0
+  example draft_files("```vow ../evil.vow\nfn a() {}\n```").len == 0
+  example draft_files("```policy\nallow Io;\n```").len == 0
+{
+    var out = list(DraftFile);
+    let bs = blocks(reply);
+    var i = 0;
+    while i + 1 < bs.len {
+        let info = bs[i];
+        if starts_with(info, "vow ") {
+            let rel = trim(info[4..info.len]);
+            if safe_rel(rel) { out.push(DraftFile { rel: rel, text: bs[i + 1], }); }
+        }
+        i += 2;
+    }
+    return out;
+}
+
+// The policy block in a reply, or "" if there is none.
+pub fn draft_policy(reply: str) -> str uses Alloc
+  example draft_policy("```vow main.vow\nfn main() {}\n```\n```policy\nallow Io;\n```") == "allow Io;\n"
+  example draft_policy("```vow main.vow\nfn main() {}\n```") == ""
+{
+    let bs = blocks(reply);
+    var i = 0;
+    while i + 1 < bs.len {
+        if bs[i] == "policy" { return bs[i + 1]; }
+        i += 2;
+    }
+    return "";
+}
+
+// A project folder name: letters, digits, - and _, starting with a letter.
+pub fn project_name_ok(name: str) -> bool
+  example project_name_ok("bill-split")
+  example project_name_ok("todo_2")
+  example not project_name_ok("")
+  example not project_name_ok("2fast")
+  example not project_name_ok("a/b")
+  example not project_name_ok("..")
+  example not project_name_ok("my app")
+{
+    if name.len == 0 or name.len > 64 { return false; }
+    var i = 0;
+    while i < name.len {
+        let c = name[i];
+        let letter = (c >= 97u8 and c <= 122u8) or (c >= 65u8 and c <= 90u8);
+        let digit = c >= 48u8 and c <= 57u8;
+        if i == 0 and not letter { return false; }
+        if not (letter or digit or c == 45u8 or c == 95u8) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+// vowc check's errors as "file:line CODE message" lines, with the plan's folder taken off the paths.
+pub fn plan_errors(out: str, dir: str) -> List[str] uses Alloc
+  example plan_errors("{\"severity\": \"error\", \"code\": \"E0530\", \"file\": \"/t/p/bank.vow\", \"line\": 14, \"msg\": \"m\"}", "/t/p").len == 1
+  example plan_errors("{\"severity\": \"error\", \"code\": \"E0530\", \"file\": \"/t/p/bank.vow\", \"line\": 14, \"msg\": \"m\"}", "/t/p")[0] == "bank.vow:14 E0530 m"
+  example plan_errors("{\"severity\": \"warning\", \"code\": \"W0610\", \"file\": \"a.vow\", \"line\": 1, \"msg\": \"m\"}", "/t/p").len == 0
+  example plan_errors("", "/t/p").len == 0
+{
+    var out_lines = list(str);
+    for l in lines(out) {
+        if not starts_with(l, "{") or not json_valid(l) or json_str(l, "severity", "") != "error" { continue; }
+        var file = json_str(l, "file", "");
+        if starts_with(file, f"{dir}/") { file = file[dir.len + 1..file.len]; }
+        out_lines.push(f"{file}:{json_i64(l, "line", 0)} {json_str(l, "code", "")} {json_str(l, "msg", "")}");
+    }
+    return out_lines;
+}
+
+// A short stable name for a piece of text, so each plan is checked in a folder of its own.
+pub fn text_hash(text: str) -> i64
+  example text_hash("a") == text_hash("a")
+  example text_hash("a") != text_hash("b")
+  example text_hash("") == 1469598103
+{
+    var h: i64 = 1469598103;
+    var i = 0;
+    while i < text.len {
+        h = wrap_mul(h, 1099511) + (text[i] as i64);
+        h = h % 1000000007;
+        i += 1;
+    }
+    if h < 0 { return 0 - h; }
+    return h;
+}

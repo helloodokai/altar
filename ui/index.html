@@ -124,6 +124,16 @@
   .welcome { display: grid; place-items: center; height: 100%; text-align: center; }
   .welcome h1 { font-weight: 300; font-size: 34px; letter-spacing: -.01em; margin: 0 0 10px; }
   .welcome h1 em { font-style: normal; color: var(--green); }
+  .acts.center { justify-content: center; }
+  .newp { max-width: 760px; margin: 0 auto; padding: 48px 28px 80px; overflow: auto; height: 100%; box-sizing: border-box; }
+  .pfile { border: 1px solid var(--faint); margin: 8px 0; }
+  .pfile summary { cursor: pointer; padding: 8px 12px; display: flex; gap: 12px; list-style: none; }
+  .pfile summary span { color: var(--soft); font-size: 12px; margin-left: auto; }
+  .pfile pre { margin: 0; padding: 10px 14px; border-top: 1px solid var(--faint); font-size: 12px; overflow: auto; max-height: 420px; }
+  #pname { width: 180px; }
+  #pwhere { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  .pwords { margin: 6px 0 18px; padding-left: 18px; color: var(--ink); }
+  .pwords li { margin: 3px 0; }
   .welcome p { color: var(--soft); max-width: 420px; margin: 0 auto 26px; font-size: 14px; }
 
   /* settings */
@@ -205,7 +215,7 @@
   .drafts { margin-top: 24px; display: grid; gap: 10px; }
   .draft { display: grid; grid-template-columns: 22px 1fr; gap: 6px; background: var(--panel); border: 1px solid var(--line); padding: 12px 14px;
     transition: border-color .15s, opacity .2s; cursor: pointer; }
-  .draft.enter, .bar.enter, .try.enter { animation: rise .3s ease backwards; }
+  .draft.enter, .bar.enter, .try.enter, #plan .enter { animation: rise .3s ease backwards; }
   .draft.off { opacity: .4; }
   .draft:hover { border-color: #2a332f; }
   .draft .box { width: 12px; height: 12px; border: 1.5px solid var(--mute); margin-top: 5px; }
@@ -329,8 +339,76 @@ function welcome() {
   $("stage").innerHTML = `<div class="welcome"><div>
     <h1>You write the <em>header</em>.<br>The model writes the body.</h1>
     <p>Open a Vow project. Each header says what a function may touch and what it promises; vowc holds every body the model writes to it.</p>
-    <button class="btn go" id="open">Open a project</button></div></div>`;
+    <div class="acts center"><button class="btn go" id="start">New project</button><button class="btn" id="open">Open a project</button></div></div></div>`;
   $("open").onclick = openProject;
+  $("start").onclick = () => { plan = null; newProject(); };
+}
+
+/* ---- a new project: describe it, review the plan, then the bodies get written ---- */
+let plan = null, planning = false, pName = "", pParent = "", pWant = "";
+function newProject() {
+  if (!pParent && S.root) pParent = S.root.replace(/[\\/][^\\/]+[\\/]?$/, "");
+  $("crumb").textContent = ""; $("write").hidden = true; $("branch").hidden = true; $("modes").hidden = true;
+  const where = () => pParent ? `in ${esc(pParent.split(/[\\/]/).filter(Boolean).pop() || pParent)}/<b>${esc(pName || "…")}</b>` : "Choose a folder";
+  $("stage").innerHTML = `<div class="newp">
+    <h2 class="lead">What are you <em>building</em>?</h2>
+    <p class="sub">Say what it should do and for whom. The model plans the files and writes every function's contract: what it may touch, what it needs, what it promises, with examples. You review the plan; nothing is written until you create it. Then the model writes the bodies and vowc holds each one to its contract.</p>
+    <textarea class="ask" id="pwant" spellcheck="true" placeholder="A command-line tool that reads a CSV of bank transactions and prints the total spent per month, in pounds.">${esc(pWant)}</textarea>
+    <div class="acts"><input class="field" id="pname" placeholder="project-name" spellcheck="false" value="${esc(pName)}">
+      <button class="ghost" id="pwhere" title="${esc(pParent)}">${where()}</button><div class="grow"></div>
+      <button class="btn" id="pback">Cancel</button>
+      <button class="btn go${planning ? " busy" : ""}" id="pplan">${planning ? "Planning…" : plan ? "Plan again" : "Plan it"} <kbd>⌘↵</kbd></button></div>
+    <div id="plan">${planWhy ? `<div class="prob">${esc(planWhy)}</div>` : ""}${planning ? `<div class="skeleton"></div><div class="skeleton" style="animation-delay:.2s"></div>` : plan ? renderPlan() : ""}</div></div>`;
+  const ta = $("pwant"); ta.oninput = () => { pWant = ta.value; }; if (!planning) ta.focus();
+  ta.onkeydown = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); makePlan(); } };
+  $("pname").oninput = (e) => { pName = e.target.value.trim(); $("pwhere").innerHTML = where(); };
+  $("pwhere").onclick = async () => { const r = await vow.choose_parent(); if (r) { pParent = r; newProject(); } };
+  $("pback").onclick = () => { plan = null; if (root) load(root); else welcome(); };
+  $("pplan").onclick = makePlan;
+  if ($("pmake")) $("pmake").onclick = createProject;
+}
+function renderPlan() {
+  const count = (t) => (t.match(/^(pub )?fn /gm) || []).length;
+  const total = plan.files.reduce((n, f) => n + count(f.text), 0);
+  return `<div class="seclabel">The plan · ${plan.files.length} files · ${total} functions</div>
+    ${plan.files.map((f, i) => `<div class="enter" style="animation-delay:${i * 60}ms"><details class="pfile"${i === 0 ? " open" : ""}><summary><b>${esc(f.rel)}</b><span>${count(f.text)} functions</span></summary><pre>${hl(f.text.trim())}</pre></details></div>`).join("")}
+    <div class="seclabel">What it may ever do</div>
+    ${plan.words.length ? `<ul class="pwords">${plan.words.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : `<div class="fits">Nothing outside itself: no files, network or programs.</div>`}
+    ${plan.problems.length ? `<div class="seclabel">vowc still finds these in the contracts</div>${plan.problems.map(p => `<div class="prob">${esc(p)}</div>`).join("")}
+      <div class="acts"><div class="grow"></div><span class="sub">Contracts must compile before bodies are written. Plan again, or say more.</span></div>`
+    : `<div class="acts"><span class="fits">✓ Every contract compiles.</span><div class="grow"></div><button class="btn go" id="pmake">Create it and write the bodies</button></div>`}`;
+}
+let planWhy = "";
+async function makePlan() {
+  if (!pWant.trim() || planning) return;
+  planning = true; plan = null; planWhy = ""; newProject();
+  const t0 = Date.now(), tick = setInterval(() => { const b = $("pplan"); if (b) b.firstChild.textContent = `Planning… ${Math.round((Date.now() - t0) / 1000)}s `; }, 1000);
+  const d = await vow.draft_project(pWant).catch(e => ({ files: [], why: String(e) }));
+  clearInterval(tick); planning = false;
+  if (!d.files.length) planWhy = d.why || "No plan came back. Check the model in the top bar.";
+  else plan = d;
+  newProject();
+}
+async function createProject() {
+  if (!pParent) { say("Choose where the project goes first."); return; }
+  if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(pName)) { say("Name it with letters, digits, - or _, starting with a letter."); $("pname").focus(); return; }
+  const r = await vow.create_project(pParent, pName, plan, pWant);
+  if (!r) { say("That folder already exists. Pick another name."); return; }
+  S.root = r; plan = null; pWant = ""; pName = "";
+  await load(r);
+  say("Contracts committed. Now the bodies.");
+  await writeProject();
+}
+async function writeProject() {
+  // main last; then one more pass, since a body can fail only because a function it calls wasn't written yet
+  const order = [...files.filter(f => f !== "main.vow"), ...files.filter(f => f === "main.vow")];
+  for (const pass of [1, 2]) for (const f of order) {
+    file = f; sel = null; strengths = {}; renderCrumb(); await loadFile();
+    if (fns.some(x => x.unwritten && (pass === 1 || !/^The contract/.test(failed[x.name] || "")))) await writeBodies(pass === 2);
+  }
+  let left = 0;
+  for (const f of files) left += (await vow.functions(root, f)).filter(x => x.unwritten).length;
+  say(left ? `${left} left unwritten: open them to see why. Then review the change and commit it.` : "Every body written and passing. Review the change, then commit it.");
 }
 
 function layout() {
@@ -378,8 +456,9 @@ async function load(r) {
 function renderCrumb() {
   const name = root.split(/[\\/]/).filter(Boolean).pop();
   $("crumb").innerHTML = `<b>${esc(name)}</b><span>/</span><span>${esc(file)}</span>
-    <button class="ghost" id="other" data-vow-nodrag>Open…</button>`;
+    <button class="ghost" id="other" data-vow-nodrag>Open…</button><button class="ghost" id="fresh" data-vow-nodrag>New…</button>`;
   $("other").onclick = openProject;
+  $("fresh").onclick = () => { plan = null; newProject(); };
   $("filebox").hidden = files.length < 2;
   $("flist").innerHTML = files.map(f => `<div class="fn${f === file ? " on" : ""}" data-f="${esc(f)}"><span class="nm">${esc(f)}</span></div>`).join("");
   for (const el of $("flist").querySelectorAll("[data-f]")) el.onclick = async () => {
@@ -510,8 +589,8 @@ async function writeOne(name) {
   return w.ok;
 }
 
-async function writeBodies() {
-  const todo = fns.filter(f => f.unwritten).map(f => f.name);
+async function writeBodies(retry) {
+  const todo = fns.filter(f => f.unwritten && !(retry && /^The contract/.test(failed[f.name] || ""))).map(f => f.name);
   const b = $("write"); b.classList.add("busy");
   let done = 0, passed = 0;
   for (const name of todo) {
@@ -768,7 +847,7 @@ $("chk").onclick = () => latest ? installUpdate() : checkUpdate(false);
 
 function paintModel() { $("model").textContent = S.model; }
 $("model").onclick = openSettings;
-$("write").onclick = writeBodies;
+$("write").onclick = () => writeBodies(false);
 
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }

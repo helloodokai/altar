@@ -2,12 +2,13 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "59f6d589545d6d5e005a10b6e22d8ea7776620688d449d77b48b83893b023071",
+  "main.vow": "c388179cc6ae5d6d322e01f9b1facc37e80ac19ddfe163d85404849a68eb62fe",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c",
-  "update.vow": "add9b14826d4f4c549d695c8c0692eea2183c075b38d788e848781638c8d058c",
-  "forge.vow": "daf3733f8000e04423be714d88b201ec7df233551092ac3be06b2670030beb5e",
-  "policy.vow": "affc4d980437057ce06883050ba816fed4d91d9ece26e89848d1bfdfacbdcdaf"
+  "update.vow": "5746f7d2514639626015a0a2db887bea72df3cc0f21183be3d03b533c394f7da",
+  "forge.vow": "955c7efbe33496eda3e9fa3bc993f4b73b4974186ccdf6c1a77acabcc9bb2377",
+  "policy.vow": "b1bbdd16d52e56d230a2ea75b8b2c836e2b389695b78cd89f179a9f65678a033",
+  "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0"
  },
  "fns": {
   "with_tools": {
@@ -326,6 +327,18 @@
    "ensures": [],
    "examples": 3
   },
+  "contract_fault": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "pub_headers": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
   "parse_policy": {
    "file": "policy.vow",
    "requires": [],
@@ -354,7 +367,7 @@
    "file": "policy.vow",
    "requires": [],
    "ensures": [],
-   "examples": 8
+   "examples": 10
   },
   "need_rule": {
    "file": "policy.vow",
@@ -370,6 +383,48 @@
   },
   "rules_for": {
    "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "uses_rules": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "blocks": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "draft_files": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "draft_policy": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "project_name_ok": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "plan_errors": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "text_hash": {
+   "file": "project.vow",
    "requires": [],
    "ensures": [],
    "examples": 3
