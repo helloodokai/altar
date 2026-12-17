@@ -7,13 +7,14 @@
 import "parts";
 import "reading";
 import "update";
+import "forge";
 
-pub struct Settings { provider: str, model: str, vowc: str, root: str, }
+pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, }
 pub struct Keys { anthropic: bool, openai: bool, }
 pub struct Fn { name: str, header: str, body: str, may: str, line: i64, unwritten: bool,
                 n_requires: i64, n_ensures: i64, n_examples: i64, }
 pub struct Saved { ok: bool, problems: List[Problem], }
-pub struct Written { ok: bool, tries: i64, why: str, }
+pub struct Written { ok: bool, tries: i64, why: str, misses: List[Attempt], }
 pub struct Check { name: str, state: str, }
 pub struct Comment { file: str, fn_name: str, who: str, body: str, }
 pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str,
@@ -53,11 +54,12 @@ pub fn settings() -> Settings uses Env, Fs(read), Alloc {
         model: json_str(s, "model", "claude-opus-5-5"),
         vowc: json_str(s, "vowc", "vowc"),
         root: json_str(s, "root", ""),
+        record: json_bool(s, "record", false),
     };
 }
 
 pub fn save_settings(s: Settings) -> bool uses Env, Fs(write), Alloc {
-    let doc = f"{{\"provider\": {json_quote(s.provider)}, \"model\": {json_quote(s.model)}, \"vowc\": {json_quote(s.vowc)}, \"root\": {json_quote(s.root)}}}\n";
+    let doc = f"{{\"provider\": {json_quote(s.provider)}, \"model\": {json_quote(s.model)}, \"vowc\": {json_quote(s.vowc)}, \"root\": {json_quote(s.root)}, \"record\": {s.record}}}\n";
     write_file(settings_path(), doc);
     return true;
 }
@@ -130,7 +132,7 @@ fn path_of(root: str, rel: str) -> str uses Alloc
 }
 
 fn vowc_cmd(s: Settings, args: str) -> str uses Alloc
-  example ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", }, "check x"), "vowc\" check x 2>&1") or ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", }, "check x"), "vowc' check x 2>&1")
+  example ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", record: false, }, "check x"), "vowc\" check x 2>&1") or ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", record: false, }, "check x"), "vowc' check x 2>&1")
 {
     return f"{shell_quote(s.vowc)} {args} 2>&1";
 }
@@ -207,6 +209,7 @@ struct Reply { ok: bool, text: str, }
 fn ask_model(s: Settings, system: str, prompt: str) -> Reply uses Model, Alloc {
     var c = chat_new(system);
     c = chat_model(c, model_name(s.provider, s.model));
+    if s.provider == "ollama" { c = chat_think(c, false); }
     c = chat_add(c, "user", prompt);
     let t = chat_turn(c, list(str));
     if t.stop == "error" { return Reply { ok: false, text: t.text, }; }
@@ -241,29 +244,37 @@ pub fn complete(root: str, rel: str, header: str) -> str uses Env, Fs(read), Mod
     return clause_from(r.text);
 }
 
-// The model writes one function's body, until vowc check and vowc test pass or TRIES runs out.
-// A body that never passes is taken back out, so the file is never left broken.
-pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc, Model, Alloc
-  requires safe_rel(rel)
-{
-    let s = settings();
-    let path = path_of(root, rel);
+// Models trained on Vow (named vow-...) know it already, so they are not sent the guide.
+fn body_system(guide_text: str, model: str) -> str uses Alloc {
+    if starts_with(model, "vow-") {
+        return "You write the bodies of Vow functions. The person wrote the header; it is the contract, and vowc check and vowc test hold the body to it. Never change the header, and never write other functions. Reply with the body only, from { to }, in one ```vow block.";
+    }
+    return f"You write the bodies of Vow functions. The person wrote the header; it is the contract, and vowc check and vowc test hold the body to it. Never change the header, and never write other functions. Reply with the body only, from {{ to }}, in one ```vow block.\n\nThe Vow guide:\n{guide_text}";
+}
+
+// The model in s writes one function's body in the file at path, until vowc check and vowc test pass or TRIES
+// runs out. A body that never passes is taken back out, so the file is never left broken.
+fn write_loop(s: Settings, guide_text: str, path: str, name: str) -> Written uses Fs, Proc, Model, Alloc {
     let original = read_file(path);
     let header = header_of(original, name);
-    if header == "" { return Written { ok: false, tries: 0, why: f"no function called {name}", }; }
-    let system = f"You write the bodies of Vow functions. The person wrote the header; it is the contract, and vowc check and vowc test hold the body to it. Never change the header, and never write other functions. Reply with the body only, from {{ to }}, in one ```vow block.\n\nThe Vow guide:\n{guide(root, s)}";
+    var misses = list(Attempt);
+    if header == "" { return Written { ok: false, tries: 0, why: f"no function called {name}", misses: misses, }; }
+    let system = body_system(guide_text, s.model);
     var feedback = "";
     var tries = 0;
     while tries < TRIES {
         tries += 1;
-        let current = read_file(path);
-        let r = ask_model(s, system, f"The file:\n```vow\n{current}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
+        let r = ask_model(s, system, f"The file:\n```vow\n{original}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
         if not r.ok {
             write_file(path, original);
-            return Written { ok: false, tries: tries, why: r.text, };
+            return Written { ok: false, tries: tries, why: r.text, misses: misses, };
         }
         let body = body_from(r.text);
-        if body == "" { feedback = "\n\nYour last reply had no body from { to }. Reply with the body in a ```vow block."; continue; }
+        if body == "" {
+            feedback = "\n\nYour last reply had no body from { to }. Reply with the body in a ```vow block.";
+            misses.push(Attempt { body: r.text, why: "no body in the reply", });
+            continue;
+        }
         write_file(path, put(original, name, header, body));
         var ps = check_file(s, path);
         if has_error(ps) {
@@ -273,18 +284,132 @@ pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc,
         if has_error(ps) {
             var why = list(str);
             for p in ps { why.push(f"line {p.line}: {p.code} {p.msg} {p.fix}"); }
+            misses.push(Attempt { body: body, why: join(why, "\n"), });
             feedback = f"\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
             continue;
         }
         let tested = sh(vowc_cmd(s, f"test {shell_quote(path)}"));
         if last_status() != 0 and fails_for(tested, name) {
+            misses.push(Attempt { body: body, why: tested, });
             feedback = f"\n\nYour last body compiled but vowc test failed:\n{tested}\nWrite it again.";
             continue;
         }
-        return Written { ok: true, tries: tries, why: "", };
+        return Written { ok: true, tries: tries, why: "", misses: misses, };
     }
     write_file(path, original);
-    return Written { ok: false, tries: tries, why: trim(feedback), };
+    return Written { ok: false, tries: tries, why: trim(feedback), misses: misses, };
+}
+
+// The model writes one function's body (see write_loop). When the person keeps training data, a body that
+// passes is added to the record with the file it was written in and the attempts that failed.
+pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc, Model, Clock, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = path_of(root, rel);
+    let context = try_read_file(path, "");
+    let w = write_loop(s, guide(root, s), path, name);
+    if w.ok and s.record {
+        let now = read_file(path);
+        append_file(corpus_path(), f"{record_line(now_utc(), root, rel, name, header_of(now, name), context, body_of(now, name), model_name(s.provider, s.model), w.misses)}\n");
+    }
+    return w;
+}
+
+// ---- making functions in volume ----------------------------------------------------
+
+fn corpus_path() -> str uses Env, Alloc {
+    var home = env("HOME", "");
+    if home == "" { home = env("USERPROFILE", "."); }
+    return f"{home}/.altar-corpus.jsonl";
+}
+
+// Where the training record is kept, for the settings sheet.
+pub fn corpus_file() -> str uses Env, Alloc { return corpus_path(); }
+
+// How many passing bodies the training record holds.
+pub fn kept() -> i64 uses Env, Fs(read), Alloc {
+    var n = 0;
+    for l in lines(try_read_file(corpus_path(), "")) {
+        if trim(l) != "" { n += 1; }
+    }
+    return n;
+}
+
+// Headers for what the person describes, drafted by the model to fit the file. Nothing is saved.
+pub fn draft_headers(root: str, rel: str, want: str) -> List[str] uses Env, Fs, Proc, Model, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let text = try_read_file(path_of(root, rel), "");
+    let system = f"You design Vow functions. From what the person wants, write the headers of the functions it needs, small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and the requires, ensures and example clauses that pin down what its body must do: at least two examples each, with the edge cases. Give each the body {{\n    panic(\"not written yet\");\n}}. Don't repeat functions the file already has; you may call them. Reply with one ```vow block.\n\nThe Vow guide:\n{guide(root, s)}";
+    let r = ask_model(s, system, f"The file {rel}:\n```vow\n{text}\n```\n\nWhat the person wants:\n{want}");
+    if not r.ok { return list(str); }
+    return stubs_from(r.text);
+}
+
+// Adds headers to a file as functions waiting for their bodies, then checks it.
+pub fn add_headers(root: str, rel: str, headers: List[str]) -> Saved uses Env, Fs, Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = path_of(root, rel);
+    var text = try_read_file(path, "");
+    for h in headers { text = add_header(text, h); }
+    write_file(path, text);
+    let ps = check_file(s, path);
+    return Saved { ok: not has_error(ps), problems: ps, };
+}
+
+// Takes a function out of its file, then checks it.
+pub fn remove_fn(root: str, rel: str, name: str) -> Saved uses Env, Fs, Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = path_of(root, rel);
+    write_file(path, drop(read_file(path), name));
+    let ps = check_file(s, path);
+    return Saved { ok: not has_error(ps), problems: ps, };
+}
+
+// Takes a function's body back out, so the model writes it again.
+pub fn clear_body(root: str, rel: str, name: str) -> bool uses Fs, Alloc {
+    if not safe_rel(rel) { return false; }
+    let path = path_of(root, rel);
+    let text = read_file(path);
+    let header = header_of(text, name);
+    if header == "" { return false; }
+    write_file(path, put(text, name, header, "{\n    panic(\"not written yet\");\n}"));
+    return true;
+}
+
+// Starts a new, empty .vow file in the project; its relative path, or "" if it can't.
+pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
+    let name = new_name(rel);
+    if not safe_rel(name) or file_exists(path_of(root, name)) { return ""; }
+    if folder_of(name) != "" { let made = make_dir(path_of(root, folder_of(name))); }
+    write_file(path_of(root, name), "");
+    return name;
+}
+
+// How well a model writes a body that already passes: on a copy of the project, the body is taken out and
+// the model writes it again to the same header. The project itself is never touched, and nothing is recorded.
+pub fn bench(root: str, rel: str, name: str, provider: str, model: str) -> Written uses Env, Fs, Proc, Model, Alloc
+  requires safe_rel(rel)
+{
+    var s = settings();
+    let g = guide(root, s);
+    s.provider = provider;
+    s.model = model;
+    let copy = f"{settings_path()}-bench";
+    for f in files(root) {
+        let made = make_dir(f"{copy}/{folder_of(f)}");
+        write_file(f"{copy}/{f}", read_file(path_of(root, f)));
+    }
+    let path = f"{copy}/{rel}";
+    let text = read_file(path);
+    write_file(path, put(text, name, header_of(text, name), "{\n    panic(\"not written yet\");\n}"));
+    return write_loop(s, g, path, name);
 }
 
 // ---- git and GitHub ---------------------------------------------------------------

@@ -19,6 +19,12 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
 - **Bodies**: "Write the bodies" asks the model for each function still marked `panic("not written yet")`,
   then runs `vowc check`, `vowc fix` and `vowc test`, sending every error back. Up to four tries; a body that
   never passes is taken back out, so your file is never left broken.
+- **Describe**: say what a file should do in plain words (⌘K); the model drafts the headers, you keep the ones
+  you want, and it writes the bodies.
+- **Bench**: how well does a model write your code? Each passing body is taken out of a copy of the project and
+  the model writes it again to the same header. Your files aren't touched.
+- **Training data**: optionally, every body that passes is kept with its header, the file it was written in and
+  the attempts that failed, in `~/.altar-corpus.jsonl`, to train smaller models on Vow.
 - **Git and GitHub**: start a branch, commit (the message is written from what changed in power), push and
   open a pull request whose body is `vowc review --base`. Checks and review comments come back into the app,
   each comment on the function it's about.

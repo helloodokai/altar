@@ -2,10 +2,11 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "50e097d020f8f7f28c2dd8e84c8ddceccd7e91b6fb0b2ace630f39c462367cd5",
+  "main.vow": "726ae5eeaf137367ccd08ebe6fd4123e2e5d9f4e736991c528126162350ee411",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c",
-  "update.vow": "70a6ea5d6b27486c426680ca189a255782fc12f0715b6957ca1338f3b87b9b41"
+  "update.vow": "70a6ea5d6b27486c426680ca189a255782fc12f0715b6957ca1338f3b87b9b41",
+  "forge.vow": "daf3733f8000e04423be714d88b201ec7df233551092ac3be06b2670030beb5e"
  },
  "fns": {
   "with_tools": {
@@ -73,6 +74,38 @@
    "examples": 0
   },
   "write_body": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "draft_headers": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "add_headers": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "remove_fn": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "bench": {
    "file": "main.vow",
    "requires": [
     [0, 0, 0]
@@ -252,6 +285,42 @@
   },
   "release_tag": {
    "file": "update.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "stubs_from": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "drop": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "keep_but_last": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "record_line": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "new_name": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "folder_of": {
+   "file": "forge.vow",
    "requires": [],
    "ensures": [],
    "examples": 3
