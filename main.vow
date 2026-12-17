@@ -319,7 +319,7 @@ fn begin(s: Settings, guide_text: str, root: str, rel: str, path: str, name: str
 
 // What the model is sent for the next try: the file around the function, its header, and what went wrong last time.
 fn try_prompt(w: Writing) -> str uses Fs(read), Alloc {
-    return f"{w.others}The file:\n```vow\n{window(read_file(w.path), w.name, 9000)}\n```\n\nWrite the body of `{w.name}`, whose header is:\n```vow\n{w.header}\n```{w.feedback}";
+    return f"{w.others}The file:\n```vow\n{window(read_file(w.path), w.name, 12000)}\n```\n\nWrite the body of `{w.name}`, whose header is:\n```vow\n{w.header}\n```{w.feedback}";
 }
 
 // Takes back a body that never passed, so the file is never left broken.
