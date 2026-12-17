@@ -5,6 +5,19 @@ import "parts";
 
 pub struct Attempt { body: str, why: str, }
 
+// How writing one body went: whether it passes, after how many tries, and the tries that failed.
+pub struct Written { ok: bool, tries: i64, why: str, misses: List[Attempt], }
+
+// Written as the page receives it, for an answer main's loop sends itself.
+pub fn written_json(w: Written) -> str uses Alloc
+  example written_json(Written { ok: true, tries: 1, why: "", misses: list(Attempt), }) == "{\"ok\": true, \"tries\": 1, \"why\": \"\", \"misses\": []}"
+  example written_json(Written { ok: false, tries: 2, why: "x", misses: list_of([Attempt { body: "{}", why: "e\"", }]), }) == "{\"ok\": false, \"tries\": 2, \"why\": \"x\", \"misses\": [{\"body\": \"{}\", \"why\": \"e\\\"\"}]}"
+{
+    var ms = list(str);
+    for m in w.misses { ms.push(f"{{\"body\": {json_quote(m.body)}, \"why\": {json_quote(m.why)}}}"); }
+    return f"{{\"ok\": {w.ok}, \"tries\": {w.tries}, \"why\": {json_quote(w.why)}, \"misses\": [{join(ms, ", ")}]}}";
+}
+
 // The headers in a model's reply: every function it wrote, in ```vow blocks or bare, without its body.
 pub fn stubs_from(reply: str) -> List[str] uses Alloc
   example stubs_from("```vow\nfn a(x: i64) -> i64\n  example a(1) == 2\n{\n    panic(\"not written yet\");\n}\n```").len == 1
