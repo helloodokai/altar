@@ -2,10 +2,10 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "72e0cd77130c3df11c98829e0cf1166fe8a98e0964bfb62ad3a685a6291a7211",
+  "main.vow": "ac418fa072e8a30b327f549c406a9f0ec89d847747e4d140f9d384bbdfe0fa01",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c",
-  "update.vow": "81c31d3411f4dbf43ce95563167b8891f0394eccc43ef80230ae84536fd28d78",
+  "update.vow": "52b9f33110e038394e37d91f5eaaeecae0c8b94fc92df0ab74cbb6fe6e9e7690",
   "forge.vow": "96705f481408d9f79a27aeba0ae845d8958cfb1e1324f6776a56ebba528ab3c7",
   "policy.vow": "b1bbdd16d52e56d230a2ea75b8b2c836e2b389695b78cd89f179a9f65678a033",
   "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0",
@@ -43,6 +43,12 @@
    "requires": [],
    "ensures": [],
    "examples": 1
+  },
+  "limited": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
   },
   "functions": {
    "file": "main.vow",

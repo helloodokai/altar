@@ -143,6 +143,17 @@ fn vowc_cmd(s: Settings, args: str) -> str uses Alloc
     return f"{shell_quote(s.vowc)} {args} 2>&1";
 }
 
+// A command stopped, with everything it started, after secs seconds: a body the model wrote can loop forever,
+// and vowc test would wait on it. Windows has no perl to do it, so there the command runs as it is.
+fn limited(cmd: str, secs: i64, windows: bool) -> str uses Alloc
+  example limited("vowc test a.vow", 60, true) == "vowc test a.vow"
+  example starts_with(limited("vowc test a.vow", 60, false), "perl -e ")
+  example contains(limited("vowc test a.vow", 60, false), " 60 sh -c ")
+{
+    if windows { return cmd; }
+    return f"perl -e '$t = shift; $p = fork; if (!$p) {{ setpgrp(0, 0); exec @ARGV }} $SIG{{ALRM}} = sub {{ kill -9, $p; print \"stopped: the tests ran longer than $t seconds (a loop that never ends?)\\n\"; exit 124 }}; alarm $t; waitpid $p, 0; exit $? >> 8' {secs} sh -c {shell_quote(cmd)}";
+}
+
 // Every function in a file: its header, its body and what vowc says it may do.
 // main is the entry point, so vowc lets it do anything; what bounds it is vow.policy, in plain words.
 fn main_may(root: str) -> str uses Fs(read), Alloc {
@@ -341,7 +352,12 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
         n.feedback = f"{n.first}\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
         return again(n);
     }
-    let tested = sh(vowc_cmd(n.s, f"test {shell_quote(n.path)}"));
+    let tested = sh(limited(vowc_cmd(n.s, f"test {shell_quote(n.path)}"), 20, env("OS", "") == "Windows_NT"));
+    if last_status() == 124 {
+        n.misses.push(Attempt { body: body, why: tested, });
+        n.feedback = f"{n.first}\n\nYour last body compiled, but its tests never finished: it loops forever on some input. Write it again so every loop ends.";
+        return again(n);
+    }
     let loose = contract_fault(tested, n.name);
     if loose != "" { return give_up(n, n.tries, f"The contract needs tightening, not the body: {loose}"); }   // that needs the person
     if last_status() != 0 and fails_for(tested, n.name) {
