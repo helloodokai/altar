@@ -1,0 +1,183 @@
+// vow.policy as rules a person can read: what the whole program may ever do. Pure; main.vow reads and writes the file.
+
+// One line of vow.policy: allow EFFECT(SCOPE) in "FILE"; or allow link "LIB"; (effect "link", scope the library).
+pub struct Rule { effect: str, scope: str, file: str, }
+
+// A place the code needs more than the policy allows, from vowc check.
+pub struct Breach { file: str, line: i64, need: str, msg: str, }
+
+// The rules in a vow.policy file; comments, blank lines and lines it can't read are left out.
+pub fn parse_policy(text: str) -> List[Rule] uses Alloc
+  example parse_policy("// a\nallow Io;\n").len == 1
+  example parse_policy("allow Fs(read, \"data\");")[0].scope == "read, \"data\""
+  example parse_policy("allow Net(\"a.com\") in \"pay.vow\";")[0].file == "pay.vow"
+  example parse_policy("allow link \"sqlite3\";")[0].effect == "link"
+  example parse_policy("allow link \"sqlite3\";")[0].scope == "sqlite3"
+  example parse_policy("allow Io; // say hello")[0].effect == "Io"
+  example parse_policy("nonsense").len == 0
+{
+    var out = list(Rule);
+    for raw in lines(text) {
+        var l = raw;
+        let c = l.find("//");
+        if c >= 0 { l = l[0..c]; }
+        l = trim(l);
+        if not starts_with(l, "allow ") or not ends_with(l, ";") { continue; }
+        var rest = trim(l[6..l.len - 1]);
+        var file = "";
+        let at = rest.find(" in \"");
+        if at >= 0 and ends_with(rest, "\"") {
+            file = rest[at + 5..rest.len - 1];
+            rest = trim(rest[0..at]);
+        }
+        if starts_with(rest, "link \"") and ends_with(rest, "\"") {
+            out.push(Rule { effect: "link", scope: rest[6..rest.len - 1], file: "", });
+            continue;
+        }
+        let open = rest.find("(");
+        if open < 0 {
+            out.push(Rule { effect: rest, scope: "", file: file, });
+        } else if ends_with(rest, ")") {
+            out.push(Rule { effect: trim(rest[0..open]), scope: trim(rest[open + 1..rest.len - 1]), file: file, });
+        }
+    }
+    return out;
+}
+
+// One rule as a vow.policy line.
+pub fn rule_line(r: Rule) -> str uses Alloc
+  example rule_line(Rule { effect: "Io", scope: "", file: "", }) == "allow Io;"
+  example rule_line(Rule { effect: "Fs", scope: "read, \"data\"", file: "", }) == "allow Fs(read, \"data\");"
+  example rule_line(Rule { effect: "Net", scope: "\"a.com\"", file: "pay.vow", }) == "allow Net(\"a.com\") in \"pay.vow\";"
+  example rule_line(Rule { effect: "link", scope: "sqlite3", file: "", }) == "allow link \"sqlite3\";"
+{
+    if r.effect == "link" { return f"allow link \"{r.scope}\";"; }
+    var s = r.effect;
+    if r.scope != "" { s = f"{s}({r.scope})"; }
+    if r.file != "" { s = f"{s} in \"{r.file}\""; }
+    return f"allow {s};";
+}
+
+// The whole file for these rules.
+pub fn policy_text(rules: List[Rule]) -> str uses Alloc
+  example policy_text(list(Rule)) == "// What this program may ever do. Altar keeps this file; vowc check holds the code to it.\n"
+  example policy_text(parse_policy("allow Io;\nallow Clock;")).lines().len == 3
+{
+    var ls = list_of(["// What this program may ever do. Altar keeps this file; vowc check holds the code to it."]);
+    for r in rules { ls.push(rule_line(r)); }
+    return f"{join(ls, "\n")}\n";
+}
+
+// The parts of a scope, without quotes: "read, \"data\"" -> read, data.
+fn scope_parts(scope: str) -> List[str] uses Alloc
+  example scope_parts("read, \"data\"").len == 2
+  example scope_parts("read, \"data\"")[1] == "data"
+  example scope_parts("").len == 0
+{
+    var out = list(str);
+    for p in split(scope, ",") {
+        let t = trim(p).replace("\"", "");
+        if t != "" { out.push(t); }
+    }
+    return out;
+}
+
+// A rule in plain words, for the person reviewing it.
+pub fn rule_words(r: Rule) -> str uses Alloc
+  example rule_words(Rule { effect: "Io", scope: "", file: "", }) == "print and read the terminal"
+  example rule_words(Rule { effect: "Fs", scope: "read, \"data\"", file: "", }) == "read files in data"
+  example rule_words(Rule { effect: "Fs", scope: "read, write", file: "", }) == "read and write files"
+  example rule_words(Rule { effect: "Fs", scope: "", file: "", }) == "read and write any file"
+  example rule_words(Rule { effect: "Net", scope: "\"api.stripe.com\"", file: "pay.vow", }) == "reach api.stripe.com, only in pay.vow"
+  example rule_words(Rule { effect: "Net", scope: "", file: "", }) == "reach any host on the network"
+  example rule_words(Rule { effect: "link", scope: "sqlite3", file: "", }) == "load the C library sqlite3"
+  example rule_words(Rule { effect: "Weird", scope: "", file: "", }) == "Weird"
+{
+    var w = r.effect;
+    let ps = scope_parts(r.scope);
+    if r.effect == "Fs" or r.effect == "Db" {
+        var modes = list(str);
+        var where = list(str);
+        for p in ps {
+            if p == "read" or p == "write" { modes.push(p); } else { where.push(p); }
+        }
+        var verb = "read and write";
+        if modes.len == 1 { verb = modes[0]; }
+        var thing = "files";
+        if r.effect == "Db" { thing = "the database"; }
+        if where.len > 0 { w = f"{verb} {thing} in {join(where, ", ")}"; }
+        else if modes.len == 0 and r.effect == "Fs" { w = "read and write any file"; }
+        else { w = f"{verb} {thing}"; }
+    } else if r.effect == "Net" {
+        w = "reach any host on the network";
+        if ps.len > 0 { w = f"reach {join(ps, ", ")}"; }
+    } else if r.effect == "link" { w = f"load the C library {r.scope}"; }
+    else if r.effect == "Io" { w = "print and read the terminal"; }
+    else if r.effect == "Proc" { w = "run other programs"; }
+    else if r.effect == "Model" { w = "ask an AI model"; }
+    else if r.effect == "Env" { w = "read environment variables"; }
+    else if r.effect == "Clock" { w = "read the clock"; }
+    else if r.effect == "Rand" { w = "use random numbers"; }
+    else if r.effect == "Par" { w = "run on every core"; }
+    else if r.effect == "Ffi" { w = "call C code"; }
+    else if r.effect == "Secret" { w = "read keys from the keychain"; }
+    else if r.effect == "Open" { w = "open links and files in other apps"; }
+    else if r.effect == "Pick" { w = "ask you to pick files"; }
+    if r.file != "" { w = f"{w}, only in {r.file}"; }
+    return w;
+}
+
+// The rule that would allow what vowc says is missing: "Fs(read)" -> Fs, read; "Net(a.com)" -> Net, "a.com".
+pub fn need_rule(need: str) -> Rule uses Alloc
+  example need_rule("Io").effect == "Io"
+  example need_rule("Fs(read)").scope == "read"
+  example need_rule("Fs(read,\"data\")").scope == "read, \"data\""
+  example need_rule("Net(api.x.com)").scope == "\"api.x.com\""
+  example need_rule("Net(a.com,b.com)").scope == "\"a.com\", \"b.com\""
+{
+    let open = need.find("(");
+    if open < 0 or not ends_with(need, ")") { return Rule { effect: need, scope: "", file: "", }; }
+    let effect = need[0..open];
+    var parts = list(str);
+    for p in split(need[open + 1..need.len - 1], ",") {
+        let t = trim(p);
+        if effect == "Fs" or effect == "Db" or starts_with(t, "\"") { parts.push(t); } else { parts.push(f"\"{t}\""); }
+    }
+    return Rule { effect: effect, scope: join(parts, ", "), file: "", };
+}
+
+// What vowc check says the policy is missing (E0560), one per place.
+pub fn breaches(out: str) -> List[Breach] uses Alloc
+  example breaches("{\"severity\": \"error\", \"code\": \"E0560\", \"file\": \"main.vow\", \"line\": 2, \"msg\": \"main calls read_file, which uses Fs(read), but vow.policy does not allow Fs(read)\"}")[0].need == "Fs(read)"
+  example breaches("{\"severity\": \"error\", \"code\": \"E0101\", \"line\": 2, \"msg\": \"x\"}").len == 0
+  example breaches("").len == 0
+  example breaches("{\"code\": \"E0560\", \"line\": 7, \"msg\": \"does not allow Io\"}")[0].need == "Io"
+  example breaches("{\"code\": \"E0560\", \"line\": 7, \"msg\": \"does not allow Io\"}")[0].line == 7
+{
+    var out_ = list(Breach);
+    for l in lines(out) {
+        if not starts_with(l, "{") or not json_valid(l) or json_str(l, "code", "") != "E0560" { continue; }
+        let msg = json_str(l, "msg", "");
+        var need = "";
+        let at = msg.find("does not allow ");
+        if at >= 0 { need = trim(msg[at + 15..msg.len]); }
+        out_.push(Breach { file: json_str(l, "file", ""), line: json_i64(l, "line", 0), need: need, msg: msg, });
+    }
+    return out_;
+}
+
+// The rules that allow every need, each once, in the order first needed.
+pub fn rules_for(needs: List[Breach]) -> List[Rule] uses Alloc
+  example rules_for(breaches("")).len == 0
+  example rules_for(breaches("{\"code\": \"E0560\", \"line\": 2, \"msg\": \"m does not allow Io\"}\n{\"code\": \"E0560\", \"line\": 2, \"msg\": \"m does not allow Io\"}")).len == 1
+  example rules_for(breaches("{\"code\": \"E0560\", \"line\": 2, \"msg\": \"m does not allow Io\"}"))[0].effect == "Io"
+{
+    var seen = map(str, bool);
+    var out = list(Rule);
+    for b in needs {
+        if b.need == "" or seen.has(b.need) { continue; }
+        seen.set(b.need, true);
+        out.push(need_rule(b.need));
+    }
+    return out;
+}

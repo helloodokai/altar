@@ -165,6 +165,21 @@
   .add kbd { margin-left: auto; opacity: 0; transition: opacity .15s; } .add:hover kbd { opacity: 1; }
   .fn .tries { margin-left: auto; font-size: 11px; color: var(--mute); }
   .add.on { color: var(--green); }
+  .rules { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); transition: opacity .2s; }
+  .rules.busy { opacity: .5; }
+  .rule { display: grid; grid-template-columns: 14px 1fr auto 22px; align-items: center; gap: 10px; background: var(--panel); padding: 9px 12px; }
+  .rule .dot { width: 6px; height: 6px; background: var(--green); }
+  .rule.none { display: block; color: var(--mute); }
+  .rule code { font: 11.5px var(--mono); color: var(--mute); }
+  .rule .x { color: var(--faint); font-size: 15px; opacity: 0; transition: opacity .15s; } .rule:hover .x { opacity: 1; } .rule .x:hover { color: var(--red, #e5534b); }
+  .addrule { display: grid; grid-template-columns: 90px 1fr 1fr auto; gap: 6px; margin-top: 10px; }
+  .addrule select, .addrule input { font: 12.5px var(--mono); background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 5px 8px; }
+  .breaches { display: grid; gap: 6px; }
+  .breach { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; font-size: 12.5px; color: var(--soft); }
+  .breach .where { font: 12px var(--mono); color: var(--amber, #d29922); }
+  .seclabel { font-size: 11px; color: var(--mute); letter-spacing: .08em; margin-top: 26px; margin-bottom: 8px; }
+  .fits { color: var(--green); font-size: 13px; }
+  .empty-pol { color: var(--soft); margin-bottom: 14px; }
 
   /* function actions */
   .acts { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
@@ -271,7 +286,8 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-coder" };
 let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", sugg = "", git = null;
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
-const DESCRIBE = "@describe";
+const DESCRIBE = "@describe", POLICY = "@policy";
+const page = () => sel === DESCRIBE || sel === POLICY;
 const kind = (f) => busy === f.name ? "busy" : failed[f.name] ? "bad" : f.unwritten ? "" : "done";
 
 function progress(done, total) {
@@ -325,12 +341,14 @@ function layout() {
         <button class="add" id="describe"><span>✎</span> Describe <kbd>⌘K</kbd></button>
         <button class="add" id="add"><span>+</span> New header</button>
         <button class="add" id="newfile"><span>▢</span> New file</button>
+        <button class="add" id="pol"><span>◇</span> Policy</button>
         <div class="row" id="nfbox" hidden><input class="field" id="nfname" placeholder="money.vow" spellcheck="false"></div>
       </div></nav>
     <main class="main" id="main"></main>
     <aside class="side" id="side"></aside></div>`;
   $("add").onclick = () => go("");
   $("describe").onclick = () => go(DESCRIBE);
+  $("pol").onclick = () => { pol = null; go(POLICY); };
   $("newfile").onclick = () => { $("nfbox").hidden = false; $("nfname").focus(); };
   $("nfname").onkeydown = async (e) => {
     if (e.key === "Escape") { $("nfbox").hidden = true; return; }
@@ -372,7 +390,7 @@ function renderCrumb() {
 
 async function loadFile() {
   fns = await vow.functions(root, file);
-  if (sel === null || (sel !== "" && sel !== DESCRIBE && !fns.some(f => f.name === sel))) sel = fns.length ? fns[0].name : DESCRIBE;
+  if (sel === null || (sel !== "" && !page() && !fns.some(f => f.name === sel))) sel = fns.length ? fns[0].name : DESCRIBE;
   $("write").hidden = mode !== "write" || !fns.some(f => f.unwritten);
   renderList(); renderMain(); renderSide();
 }
@@ -385,6 +403,7 @@ function renderList() {
   }).join("") + (sel === "" ? `<div class="fn on"><span class="dot"></span><span class="nm">new</span></div>` : "")
     ;
   $("describe").classList.toggle("on", sel === DESCRIBE && mode === "write");
+  $("pol").classList.toggle("on", sel === POLICY && mode === "write");
   for (const el of document.querySelectorAll(".fn[data-n]")) el.onclick = () => go(el.dataset.n);
 }
 
@@ -398,6 +417,7 @@ function go(name) {
 function renderMain() {
   if (mode === "bench") return renderBench();
   if (sel === DESCRIBE) return renderDescribe();
+  if (sel === POLICY) return renderPolicy();
   const f = current();
   const text = f ? f.header : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1";
   sugg = "";
@@ -546,6 +566,58 @@ async function keepDrafts() {
   await loadFile();
   if (!r.ok) $("probs").innerHTML = r.problems.map(p => `<div class="prob ${p.code.startsWith("W") ? "warn" : ""}">line ${p.line} · ${esc(p.code)} ${esc(p.msg)}</div>`).join("");
   say(`${chosen.length} headers added. “Write the bodies” to fill them in.`); refreshGit();
+}
+
+/* ---- policy ---- */
+const EFFECTS = ["Io", "Fs", "Net", "Proc", "Db", "Model", "Env", "Clock", "Rand", "Par", "Secret", "Open", "Pick", "Ffi", "link"];
+const SCOPE = { Fs: 'read, "data"', Net: '"api.example.com"', Db: "read", link: "sqlite3" };
+let pol = null, polBusy = false, newEff = "Net";
+async function loadPolicy() { pol = await vow.policy(root); if (sel === POLICY && mode === "write") renderPolicy(); }
+async function savePolicy(rules) { polBusy = true; renderPolicy(); pol = await vow.save_policy(root, rules); polBusy = false; renderPolicy(); refreshGit(); }
+function renderPolicy() {
+  if (!pol) { $("main").innerHTML = `<h2 class="lead">What may this program ever do?</h2><div class="skeleton"></div>`; loadPolicy(); return; }
+  const head = `<h2 class="lead">What may this program <em>ever</em> do?</h2>
+    <p class="sub">vow.policy, next to main.vow. Every function must fit inside it, whoever wrote the body, and the built program runs in a sandbox made from it.</p>`;
+  if (!pol.exists) {
+    $("main").innerHTML = head + `<div class="empty-pol">No policy yet, so the code may do whatever its headers say.</div>
+      <div class="acts"><button class="btn go" id="fromcode">Start from what the code does now</button><button class="btn" id="blank">Start empty</button></div>`;
+    $("fromcode").onclick = async () => { polBusy = true; $("fromcode").classList.add("busy"); pol = await vow.policy_from_code(root); polBusy = false; renderPolicy(); refreshGit(); };
+    $("blank").onclick = () => savePolicy([]);
+    return;
+  }
+  const rules = pol.rules;
+  const bs = pol.breaches;
+  $("main").innerHTML = head + `
+    <div class="rules${polBusy ? " busy" : ""}">${rules.length ? rules.map((r, i) => `<div class="rule"><span class="dot"></span>
+        <span class="words">${esc(pol.words[i])}</span><code>${esc(ruleLine(r))}</code><button class="x" data-x="${i}" title="Remove">×</button></div>`).join("")
+      : `<div class="rule none">Nothing allowed: the program may only compute.</div>`}</div>
+    <div class="addrule"><select id="eff">${EFFECTS.map(e => `<option ${e === newEff ? "selected" : ""}>${e}</option>`).join("")}</select>
+      <input id="scope" placeholder="${esc(SCOPE[newEff] || "")}" spellcheck="false"><input id="infile" placeholder="in a file (optional)" spellcheck="false" list="vowfiles">
+      <datalist id="vowfiles">${files.map(f => `<option value="${esc(f)}">`).join("")}</datalist>
+      <button class="btn" id="allow">Allow</button></div>
+    <div class="seclabel">${bs.length ? `Needs more than the policy allows · ${bs.length}` : "Check"}</div>
+    ${bs.length ? `<div class="breaches">${bs.map((b, i) => `<div class="breach"><button class="where" data-b="${i}">${esc(b.file)}:${b.line}</button>
+        <span>${esc(b.msg.replace(/, but vow\.policy does not allow .*/, ""))}</span><button class="btn" data-a="${i}">Allow ${esc(b.need)}</button></div>`).join("")}</div>`
+      : `<div class="fits">✓ All the code fits inside the policy.</div>`}`;
+  for (const el of document.querySelectorAll("[data-x]")) el.onclick = () => savePolicy(rules.filter((_, i) => i !== +el.dataset.x));
+  for (const el of document.querySelectorAll("[data-a]")) el.onclick = () => savePolicy([...rules, needRule(bs[+el.dataset.a].need)]);
+  for (const el of document.querySelectorAll("[data-b]")) el.onclick = () => jump(bs[+el.dataset.b]);
+  $("eff").onchange = () => { newEff = $("eff").value; $("scope").placeholder = SCOPE[newEff] || ""; };
+  $("allow").onclick = () => savePolicy([...rules, { effect: $("eff").value, scope: $("scope").value.trim(), file: $("infile").value.trim() }]);
+}
+const ruleLine = (r) => r.effect === "link" ? `allow link "${r.scope}";` : `allow ${r.effect}${r.scope ? `(${r.scope})` : ""}${r.file ? ` in "${r.file}"` : ""};`;
+function needRule(need) {
+  const m = need.match(/^(\w+)\((.*)\)$/);
+  if (!m) return { effect: need, scope: "", file: "" };
+  const parts = m[2].split(",").map(p => p.trim());
+  const keep = m[1] === "Fs" || m[1] === "Db";
+  return { effect: m[1], scope: parts.map(p => keep || p.startsWith('"') ? p : `"${p}"`).join(", "), file: "" };
+}
+async function jump(b) {
+  if (b.file !== file && files.includes(b.file)) { file = b.file; renderCrumb(); }
+  fns = await vow.functions(root, file);
+  const at = fns.filter(f => f.line <= b.line + 1).pop();
+  sel = at ? at.name : null; await loadFile();
 }
 
 /* ---- bench ---- */
@@ -701,7 +773,7 @@ $("write").onclick = writeBodies;
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }
   if ((e.metaKey || e.ctrlKey) && e.key === "k" && root) { e.preventDefault(); go(DESCRIBE); }
-  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && mode === "write" && sel !== DESCRIBE) { const f = current(); if (f && f.unwritten) { e.preventDefault(); writeOne(f.name); } }
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && mode === "write" && !page()) { const f = current(); if (f && f.unwritten) { e.preventDefault(); writeOne(f.name); } }
   const typing = /^(TEXTAREA|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
   if (!typing && root && mode === "write" && (e.key === "ArrowDown" || e.key === "ArrowUp") && fns.length) {
     e.preventDefault();

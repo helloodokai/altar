@@ -8,6 +8,7 @@ import "parts";
 import "reading";
 import "update";
 import "forge";
+import "policy";
 
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, }
 pub struct Keys { anthropic: bool, openai: bool, }
@@ -16,6 +17,7 @@ pub struct Fn { name: str, header: str, body: str, may: str, line: i64, unwritte
 pub struct Saved { ok: bool, problems: List[Problem], }
 pub struct Written { ok: bool, tries: i64, why: str, misses: List[Attempt], }
 pub struct Check { name: str, state: str, }
+pub struct PolicyView { exists: bool, rules: List[Rule], words: List[str], breaches: List[Breach], }
 pub struct Comment { file: str, fn_name: str, who: str, body: str, }
 pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str,
                  gh: bool, pr_url: str, pr_title: str, checks: List[Check], comments: List[Comment], }
@@ -412,6 +414,47 @@ pub fn bench(root: str, rel: str, name: str, provider: str, model: str) -> Writt
     return write_loop(s, g, path, name);
 }
 
+// ---- the policy: vow.policy next to main.vow ---------------------------------------
+
+fn policy_path(root: str) -> str uses Alloc { return f"{root}/vow.policy"; }
+
+// The file vowc starts from: main.vow, or the project's first file.
+fn entry_path(root: str) -> str uses Fs(read), Alloc {
+    let main = path_of(root, "main.vow");
+    if file_exists(main) { return main; }
+    let fs = files(root);
+    if fs.len == 0 { return main; }
+    return path_of(root, fs[0]);
+}
+
+// The policy's rules in plain words, and every place the code needs more than they allow.
+pub fn policy(root: str) -> PolicyView uses Env, Fs(read), Proc, Alloc {
+    let p = policy_path(root);
+    if not file_exists(p) {
+        return PolicyView { exists: false, rules: list(Rule), words: list(str), breaches: list(Breach), };
+    }
+    let rules = parse_policy(read_file(p));
+    var words = list(str);
+    for r in rules { words.push(rule_words(r)); }
+    let out = sh(vowc_cmd(settings(), f"check {shell_quote(entry_path(root))}"));
+    var bs = breaches(out);
+    for i in 0..bs.len {
+        if starts_with(bs[i].file, f"{root}/") { bs[i].file = bs[i].file[root.len + 1..bs[i].file.len]; }
+    }
+    return PolicyView { exists: true, rules: rules, words: words, breaches: bs, };
+}
+
+pub fn save_policy(root: str, rules: List[Rule]) -> PolicyView uses Env, Fs, Proc, Alloc {
+    write_file(policy_path(root), policy_text(rules));
+    return policy(root);
+}
+
+// A first policy: exactly what the code does today, found by checking it against an empty one.
+pub fn policy_from_code(root: str) -> PolicyView uses Env, Fs, Proc, Alloc {
+    let empty = save_policy(root, list(Rule));
+    return save_policy(root, rules_for(empty.breaches));
+}
+
 // ---- git and GitHub ---------------------------------------------------------------
 
 fn git(root: str, args: str) -> str uses Proc, Alloc {
@@ -488,6 +531,7 @@ pub fn commit(root: str, message: str) -> str uses Fs(read), Proc, Alloc {
         let rec = f"{f[0..f.len - 4]}.tested.json";
         if file_exists(path_of(root, f)) and file_exists(f"{root}/{rec}") { paths.push(shell_quote(rec)); }
     }
+    if file_exists(policy_path(root)) { paths.push("vow.policy"); }
     let added = git(root, f"add -- {join(paths, " ")}");
     return git(root, f"commit -m {shell_quote(trim(message))}");
 }

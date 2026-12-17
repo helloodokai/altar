@@ -21,6 +21,9 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
   never passes is taken back out, so your file is never left broken.
 - **Describe**: say what a file should do in plain words (⌘K); the model drafts the headers, you keep the ones
   you want, and it writes the bodies.
+- **Policy**: what the whole program may ever do, in plain words (`vow.policy` next to `main.vow`). Start from
+  what the code does now, remove what it shouldn't, and see every place that needs more, with a one-click allow.
+  vowc holds every function to it, whoever wrote the body, and the built program runs in a sandbox made from it.
 - **Bench**: how well does a model write your code? Each passing body is taken out of a copy of the project and
   the model writes it again to the same header. Your files aren't touched.
 - **Training data**: optionally, every body that passes is kept with its header, the file it was written in and

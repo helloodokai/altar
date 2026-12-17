@@ -2,11 +2,12 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "726ae5eeaf137367ccd08ebe6fd4123e2e5d9f4e736991c528126162350ee411",
+  "main.vow": "59f6d589545d6d5e005a10b6e22d8ea7776620688d449d77b48b83893b023071",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c",
-  "update.vow": "70a6ea5d6b27486c426680ca189a255782fc12f0715b6957ca1338f3b87b9b41",
-  "forge.vow": "daf3733f8000e04423be714d88b201ec7df233551092ac3be06b2670030beb5e"
+  "update.vow": "add9b14826d4f4c549d695c8c0692eea2183c075b38d788e848781638c8d058c",
+  "forge.vow": "daf3733f8000e04423be714d88b201ec7df233551092ac3be06b2670030beb5e",
+  "policy.vow": "affc4d980437057ce06883050ba816fed4d91d9ece26e89848d1bfdfacbdcdaf"
  },
  "fns": {
   "with_tools": {
@@ -321,6 +322,54 @@
   },
   "folder_of": {
    "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "parse_policy": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "rule_line": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "policy_text": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "scope_parts": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "rule_words": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 8
+  },
+  "need_rule": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "breaches": {
+   "file": "policy.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "rules_for": {
+   "file": "policy.vow",
    "requires": [],
    "ensures": [],
    "examples": 3
