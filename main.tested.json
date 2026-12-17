@@ -2,11 +2,11 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "be4269d392ce4cddb8a93f4a420b28c0eb46a59c6881d45c83909f6bade78d5d",
+  "main.vow": "c388179cc6ae5d6d322e01f9b1facc37e80ac19ddfe163d85404849a68eb62fe",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c",
   "update.vow": "5746f7d2514639626015a0a2db887bea72df3cc0f21183be3d03b533c394f7da",
-  "forge.vow": "7644610f952950645da65316164d3999dbbf35c812ccad317746a769cc2428ac",
+  "forge.vow": "955c7efbe33496eda3e9fa3bc993f4b73b4974186ccdf6c1a77acabcc9bb2377",
   "policy.vow": "b1bbdd16d52e56d230a2ea75b8b2c836e2b389695b78cd89f179a9f65678a033",
   "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0"
  },
@@ -332,6 +332,12 @@
    "requires": [],
    "ensures": [],
    "examples": 3
+  },
+  "pub_headers": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
   },
   "parse_policy": {
    "file": "policy.vow",

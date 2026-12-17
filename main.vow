@@ -268,26 +268,42 @@ fn body_system(guide_text: str, model: str) -> str uses Alloc {
     return f"You write the bodies of Vow functions. The person wrote the header; it is the contract, and vowc check and vowc test hold the body to it. Never change the header, and never write other functions. Reply with the body only, from {{ to }}, in one ```vow block.\n\nThe Vow guide:\n{guide_text}";
 }
 
+// What the project's other files offer this one: their pub headers, for the model to call by the right names.
+fn others_of(root: str, rel: str) -> str uses Fs(read), Alloc {
+    var out = "";
+    for f in files(root) {
+        if f == rel { continue; }
+        let hs = pub_headers(read_file(path_of(root, f)));
+        if hs != "" { out = f"{out}// {f}\n{hs}\n"; }
+    }
+    if out == "" { return ""; }
+    return f"The pub functions in the project's other files, which this file can call (through its imports):\n```vow\n{out}```\n\n";
+}
+
 // The model in s writes one function's body in the file at path, until vowc check and vowc test pass or TRIES
 // runs out. A body that never passes is taken back out, so the file is never left broken.
-fn write_loop(s: Settings, guide_text: str, path: str, name: str) -> Written uses Fs, Proc, Model, Alloc {
+fn write_loop(s: Settings, guide_text: str, path: str, name: str, others: str) -> Written uses Fs, Proc, Model, Alloc {
     let original = read_file(path);
     let header = header_of(original, name);
     var misses = list(Attempt);
     if header == "" { return Written { ok: false, tries: 0, why: f"no function called {name}", misses: misses, }; }
     let system = body_system(guide_text, s.model);
     var feedback = "";
+    if name == "main" {   // main has no examples to hold it, so it must only join up functions that do
+        feedback = "\n\nmain has no tests. Keep it short: read the input, call the project's functions above, print or write the result. Never redo their work here.";
+    }
+    let first = feedback;
     var tries = 0;
     while tries < TRIES {
         tries += 1;
-        let r = ask_model(s, system, f"The file:\n```vow\n{original}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
+        let r = ask_model(s, system, f"{others}The file:\n```vow\n{original}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
         if not r.ok {
             write_file(path, original);
             return Written { ok: false, tries: tries, why: r.text, misses: misses, };
         }
         let body = body_from(r.text);
         if body == "" {
-            feedback = "\n\nYour last reply had no body from { to }. Reply with the body in a ```vow block.";
+            feedback = f"{first}\n\nYour last reply had no body from {{ to }}. Reply with the body in a ```vow block.";
             misses.push(Attempt { body: r.text, why: "no body in the reply", });
             continue;
         }
@@ -301,7 +317,7 @@ fn write_loop(s: Settings, guide_text: str, path: str, name: str) -> Written use
             var why = list(str);
             for p in ps { why.push(f"line {p.line}: {p.code} {p.msg} {p.fix}"); }
             misses.push(Attempt { body: body, why: join(why, "\n"), });
-            feedback = f"\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
+            feedback = f"{first}\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
             continue;
         }
         let tested = sh(vowc_cmd(s, f"test {shell_quote(path)}"));
@@ -312,7 +328,7 @@ fn write_loop(s: Settings, guide_text: str, path: str, name: str) -> Written use
         }
         if last_status() != 0 and fails_for(tested, name) {
             misses.push(Attempt { body: body, why: tested, });
-            feedback = f"\n\nYour last body compiled but vowc test failed:\n{tested}\nWrite it again.";
+            feedback = f"{first}\n\nYour last body compiled but vowc test failed:\n{tested}\nWrite it again.";
             continue;
         }
         return Written { ok: true, tries: tries, why: "", misses: misses, };
@@ -329,7 +345,7 @@ pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc,
     let s = settings();
     let path = path_of(root, rel);
     let context = try_read_file(path, "");
-    let w = write_loop(s, guide(root, s), path, name);
+    let w = write_loop(s, guide(root, s), path, name, others_of(root, rel));
     if w.ok and s.record {
         let now = read_file(path);
         append_file(corpus_path(), f"{record_line(now_utc(), root, rel, name, header_of(now, name), context, body_of(now, name), model_name(s.provider, s.model), w.misses)}\n");
@@ -507,7 +523,7 @@ pub fn bench(root: str, rel: str, name: str, provider: str, model: str) -> Writt
     let path = f"{copy}/{rel}";
     let text = read_file(path);
     write_file(path, put(text, name, header_of(text, name), "{\n    panic(\"not written yet\");\n}"));
-    return write_loop(s, g, path, name);
+    return write_loop(s, g, path, name, others_of(root, rel));
 }
 
 // ---- the policy: vow.policy next to main.vow ---------------------------------------
