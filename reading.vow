@@ -124,9 +124,12 @@ pub fn has_error(ps: List[Problem]) -> bool
     return false;
 }
 
-// The model's body from its reply: the first fenced block if there is one, trimmed.
+// The model's body from its reply: the first fenced block if there is one, trimmed. A reply that repeats the
+// whole function gives the body under its header.
 pub fn body_from(reply: str) -> str
   example body_from("```vow\n{\n    return 1;\n}\n```") == "{\n    return 1;\n}"
+  example body_from("```vow\nfn one() -> i64\n  example one() == 1\n{\n    return 1;\n}\n```") == "{\n    return 1;\n}"
+  example body_from("// One.\nfn one() -> i64\n{\n    return 1;\n}") == "{\n    return 1;\n}"
   example body_from("Here:\n```\n{\n}\n```\nDone.") == "{\n}"
   example body_from("{\n    return 1;\n}") == "{\n    return 1;\n}"
   example body_from("no body") == ""
@@ -141,7 +144,12 @@ pub fn body_from(reply: str) -> str
             if end >= 0 { t = trim(inner[0..end]); } else { t = trim(inner); }
         }
     }
-    if not starts_with(t, "{") or not ends_with(t, "}") { return ""; }
+    if not starts_with(t, "{") {
+        let open = find(t, "\n{");   // a whole function: its body starts on the line after the header
+        if open < 0 { return ""; }
+        t = t[open + 1..t.len];
+    }
+    if not ends_with(t, "}") { return ""; }
     return t;
 }
 
