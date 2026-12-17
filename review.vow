@@ -1,0 +1,88 @@
+import "parts";
+
+// What changed in a file since the last commit, function by function: the reviewer reads contracts
+// first, so a changed header is its own kind, apart from a body the model rewrote under the same header.
+
+// kind is "new", "contract" (the header changed), "body" (only the body changed) or "removed".
+pub struct FnChange { name: str, kind: str, old_header: str, header: str, old_body: str, body: str, }
+
+// One line of a diff: op is " " (kept), "+" (added) or "-" (taken out).
+pub struct DiffLine { op: str, text: str, }
+
+fn change_of(old: str, new: str, name: str, kind: str) -> FnChange uses Alloc {
+    var oh = "";
+    var ob = "";
+    var nh = "";
+    var nb = "";
+    if kind != "new" { oh = header_of(old, name); ob = body_of(old, name); }
+    if kind != "removed" { nh = header_of(new, name); nb = body_of(new, name); }
+    return FnChange { name: name, kind: kind, old_header: oh, header: nh, old_body: ob, body: nb, };
+}
+
+// The functions that differ between two versions of a file, in the new file's order, removed ones last.
+pub fn fn_changes(old: str, new: str) -> List[FnChange] uses Alloc
+  example fn_changes("fn a() -> i64\n{\n    return 1;\n}\n", "fn a() -> i64\n{\n    return 1;\n}\n").len == 0
+  example fn_changes("", "fn a() -> i64\n{\n    return 1;\n}\n")[0].kind == "new"
+  example fn_changes("fn a() -> i64\n{\n    return 1;\n}\n", "fn a() -> i64\n{\n    return 2;\n}\n")[0].kind == "body"
+  example fn_changes("fn a() -> i64\n{\n    return 1;\n}\n", "fn a() -> i64\n  ensures result == 1\n{\n    return 1;\n}\n")[0].kind == "contract"
+  example fn_changes("fn a() -> i64\n{\n    return 1;\n}\n", "fn b() -> i64\n{\n    return 1;\n}\n")[1].kind == "removed"
+  example fn_changes("fn a() -> i64\n{\n    return 1;\n}\n", "fn a() -> i64\n{\n    return 2;\n}\n")[0].old_body == "{\n    return 1;\n}"
+{
+    var out = list(FnChange);
+    var was = map(str, bool);
+    for p in parts(old) { was.set(p.name, true); }
+    var now = map(str, bool);
+    for p in parts(new) {
+        now.set(p.name, true);
+        if not was.has(p.name) { out.push(change_of(old, new, p.name, "new")); continue; }
+        if trim(header_of(old, p.name)) != trim(header_of(new, p.name)) { out.push(change_of(old, new, p.name, "contract")); }
+        else if trim(body_of(old, p.name)) != trim(body_of(new, p.name)) { out.push(change_of(old, new, p.name, "body")); }
+    }
+    for p in parts(old) {
+        if not now.has(p.name) { out.push(change_of(old, new, p.name, "removed")); }
+    }
+    return out;
+}
+
+// A line diff of a to b (longest common subsequence), for showing what a rewrite changed.
+pub fn line_diff(a: str, b: str) -> List[DiffLine] uses Alloc
+  example line_diff("x\ny", "x\ny").len == 2
+  example line_diff("x\ny", "x\nz")[1].op == "-"
+  example line_diff("x\ny", "x\nz")[2].text == "z"
+  example line_diff("", "x")[0].op == "+"
+  example line_diff("x", "")[0].op == "-"
+{
+    var xs = list(str);
+    var ys = list(str);
+    if a != "" { xs = lines(a); }
+    if b != "" { ys = lines(b); }
+    let n = xs.len;
+    let m = ys.len;
+    // keep[i][j]: the longest common run of xs[i..] and ys[j..], in one flat slice
+    var keep = make(i64, (n + 1) * (m + 1));
+    var i = n - 1;
+    while i >= 0 {
+        var j = m - 1;
+        while j >= 0 {
+            if xs[i] == ys[j] { keep[i * (m + 1) + j] = keep[(i + 1) * (m + 1) + j + 1] + 1; }
+            else {
+                let down = keep[(i + 1) * (m + 1) + j];
+                let right = keep[i * (m + 1) + j + 1];
+                if down >= right { keep[i * (m + 1) + j] = down; } else { keep[i * (m + 1) + j] = right; }
+            }
+            j -= 1;
+        }
+        i -= 1;
+    }
+    var out = list(DiffLine);
+    i = 0;
+    var j = 0;
+    while i < n and j < m {
+        if xs[i] == ys[j] { out.push(DiffLine { op: " ", text: xs[i], }); i += 1; j += 1; }
+        else if keep[(i + 1) * (m + 1) + j] >= keep[i * (m + 1) + j + 1] { out.push(DiffLine { op: "-", text: xs[i], }); i += 1; }
+        else { out.push(DiffLine { op: "+", text: ys[j], }); j += 1; }
+    }
+    while i < n { out.push(DiffLine { op: "-", text: xs[i], }); i += 1; }
+    while j < m { out.push(DiffLine { op: "+", text: ys[j], }); j += 1; }
+    return out;
+}

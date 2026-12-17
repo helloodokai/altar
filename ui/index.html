@@ -162,7 +162,7 @@
   .prog i { display: block; height: 100%; width: 0; background: var(--green); transition: width .5s cubic-bezier(.2,.7,.2,1); box-shadow: 0 0 8px rgba(50,205,50,.5); }
 
   /* modes */
-  .modes { display: inline-grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--faint); }
+  .modes { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--faint); }
   .modes button { padding: 3px 12px; font-size: 12px; color: var(--soft); transition: color .15s, background .15s; }
   .modes button.on { background: var(--raise); color: var(--ink); box-shadow: inset 0 -2px var(--green); }
   .pill.kept { color: var(--soft); } .pill.kept i { width: 6px; height: 6px; background: var(--green); display: inline-block; }
@@ -228,6 +228,24 @@
   .examples button { font-size: 12px; color: var(--mute); border: 1px solid var(--line); padding: 3px 9px; }
   .examples button:hover { color: var(--ink); border-color: var(--faint); }
 
+  /* review */
+  .rv { border: 1px solid var(--line); background: var(--panel); margin-bottom: 10px; }
+  .rv > summary { display: flex; gap: 14px; align-items: center; line-height: 1.4; padding: 10px 14px; cursor: pointer; list-style: none; font: 13px var(--mono); }
+  .rv > summary > :first-child { flex: 1; min-width: 0; }
+  .rv > summary::-webkit-details-marker { display: none; }
+  .rv .rvfile { color: var(--mute); margin-left: 8px; }
+  .rv .rvkind { font-size: 11px; color: var(--soft); }
+  .rv .k-contract { color: var(--amber); }
+  .rv .k-removed { color: var(--red); }
+  .rv .rvt { font-size: 11px; } .rv .t-pass { color: var(--green); } .rv .t-fail { color: var(--red); } .rv .t-none { color: var(--amber); }
+  .rv .may { padding: 0 14px 10px; color: var(--soft); font-size: 12.5px; }
+  .diff { margin: 0; padding: 8px 0; border-top: 1px solid var(--line); font: 12px/1.65 var(--mono); overflow: auto; max-height: 460px; }
+  .diff div { padding: 0 14px; white-space: pre; color: var(--soft); }
+  .diff .dadd { background: rgba(50,205,50,.07); color: var(--ink); }
+  .diff .ddel { background: rgba(229,103,92,.08); color: var(--mute); text-decoration: line-through; text-decoration-color: rgba(229,103,92,.4); }
+  .rvsum { display: flex; gap: 18px; color: var(--soft); margin-top: 4px; margin-bottom: 22px; font-size: 13px; }
+  .rvsum b { color: var(--ink); font-weight: 500; }
+
   /* bench */
   .score { display: flex; align-items: baseline; gap: 14px; margin-top: 26px; margin-bottom: 18px; }
   .score b { font-weight: 300; font-size: 44px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -258,7 +276,7 @@
   <button class="pill news" id="news" data-vow-nodrag hidden></button>
   <span class="pill kept" id="kept" hidden title="Bodies kept as training data"><i></i><span></span></span>
   <span class="pill" id="branch" hidden></span>
-  <div class="modes" id="modes" data-vow-nodrag hidden><button data-m="write" class="on">Write</button><button data-m="bench">Bench</button></div>
+  <div class="modes" id="modes" data-vow-nodrag hidden><button data-m="write" class="on">Write</button><button data-m="review">Review</button><button data-m="bench">Bench</button></div>
   <button class="pill" id="model" data-vow-nodrag></button>
   <button class="btn go" id="write" data-vow-nodrag hidden>Write the bodies</button>
 </div>
@@ -495,6 +513,7 @@ function go(name) {
 
 function renderMain() {
   if (mode === "bench") return renderBench();
+  if (mode === "review") return renderReview();
   if (sel === DESCRIBE) return renderDescribe();
   if (sel === POLICY) return renderPolicy();
   const f = current();
@@ -699,11 +718,37 @@ async function jump(b) {
   sel = at ? at.name : null; await loadFile();
 }
 
+/* ---- review ---- */
+// What changed since the last commit, contracts first: a changed contract changes the agreement,
+// a changed body only has to keep it, and vowc's tests say whether it does.
+let rv = null;
+const KIND = { contract: "contract changed", body: "body rewritten", new: "new", removed: "removed" };
+const TESTS = { pass: "tests pass", fail: "tests fail", none: "no tests" };
+const diffHtml = (ls) => `<div class="diff">${ls.map(l => `<div class="${l.op === "+" ? "dadd" : l.op === "-" ? "ddel" : ""}">${esc(l.text) || " "}</div>`).join("")}</div>`;
+async function loadReview() { rv = null; renderReview(); rv = await vow.review(root).catch(() => []); if (mode === "review") renderReview(); }
+function renderReview() {
+  if (!rv) { $("main").innerHTML = `<h2 class="lead">What changed</h2><p class="sub">Reading the changes and running the tests…</p>`; return; }
+  const order = { contract: 0, new: 1, removed: 2, body: 3 };
+  const cs = [...rv].sort((a, b) => order[a.change.kind] - order[b.change.kind]);
+  const n = (k) => cs.filter(c => c.change.kind === k).length, fail = cs.filter(c => c.tests === "fail").length;
+  $("main").innerHTML = `
+    <h2 class="lead">What changed since the last commit</h2>
+    <p class="sub">Contracts first: a changed contract changes what was agreed. A rewritten body only has to keep its contract, and the tests say whether it does.</p>
+    ${cs.length ? `<div class="rvsum"><span><b>${n("contract")}</b> contracts changed</span><span><b>${n("new")}</b> new</span><span><b>${n("body")}</b> bodies written or rewritten</span>${n("removed") ? `<span><b>${n("removed")}</b> removed</span>` : ""}<span style="color:var(--${fail ? "red" : "green"})">${fail ? `${fail} failing tests` : "every test passes"}</span></div>` : `<p class="sub">Nothing has changed since the last commit.</p>`}
+    ${cs.map(c => `<details class="rv"${c.change.kind !== "body" || c.tests === "fail" ? " open" : ""}>
+      <summary><span>${esc(c.change.name)} <span class="rvfile">${esc(c.file)}</span></span><span class="rvkind k-${c.change.kind}">${c.change.kind === "body" && c.change.old_body.includes("not written yet") ? "body written" : KIND[c.change.kind]}</span><span class="rvt t-${c.tests}">${c.change.kind === "removed" ? "" : TESTS[c.tests]}</span></summary>
+      ${c.may ? `<div class="may">May: ${esc(c.may)}</div>` : ""}
+      ${c.change.kind === "contract" || c.change.kind === "new" ? diffHtml(c.header_diff) : ""}
+      ${c.change.kind === "removed" ? diffHtml(c.header_diff) : diffHtml(c.body_diff)}
+    </details>`).join("")}`;
+}
+
 /* ---- bench ---- */
 let bench = { provider: "ollama", model: "", rows: [], running: false, stop: false };
 function setMode(m) {
   mode = m;
   for (const b of $("modes").children) b.classList.toggle("on", b.dataset.m === m);
+  if (m === "review") loadReview();
   $("write").hidden = m !== "write" || !fns.some(f => f.unwritten);
   renderList(); renderMain(); renderSide();
 }
@@ -771,7 +816,7 @@ function renderGit() {
          <div class="small" style="margin-top:8px">The body is vowc's review: what each function may now do.</div>`
       : `<div class="small">Sign in to GitHub with <code>gh auth login</code> to open pull requests from here.</div>`}</div>`}`;
   if ($("mkbranch")) $("mkbranch").onclick = async () => { const n = $("bname").value.trim(); if (!/^[\w./-]+$/.test(n) || n.startsWith("-")) { say("Use letters, digits, - _ / and . in a branch name."); return; } say(await vow.new_branch(root, n)); refreshGit(); };
-  if ($("commit")) $("commit").onclick = async () => { say((await vow.commit(root, $("cmsg").value)).split("\n")[0]); refreshGit(); };
+  if ($("commit")) $("commit").onclick = async () => { say((await vow.commit(root, $("cmsg").value)).split("\n")[0]); refreshGit(); if (mode === "review") loadReview(); };
   if ($("mkpr")) $("mkpr").onclick = async (e) => { e.target.classList.add("busy"); say((await vow.open_pr(root, $("ptitle").value)).split("\n").pop()); refreshGit(); };
   if ($("pr")) $("pr").onclick = () => vow.open_link(git.pr_url);
   for (const el of box.querySelectorAll("[data-j]")) el.onclick = () => { sel = el.dataset.j; renderList(); renderMain(); renderSide(); };

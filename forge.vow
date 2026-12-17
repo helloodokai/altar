@@ -131,3 +131,50 @@ pub fn pub_headers(text: str) -> str uses Alloc
     }
     return out;
 }
+
+// A long file cut to its top and the lines around one function, so a prompt fits a small model's context
+// (the same cut the vow-coder training data used). Short files come back whole.
+pub fn window(text: str, name: str, budget: i64) -> str uses Alloc
+  example window("fn a() -> i64\n{\n    return 1;\n}\n", "a", 1000) == "fn a() -> i64\n{\n    return 1;\n}\n"
+  example contains(window("// top\nfn a() -> i64\n{\n    return 1;\n}\nfn b() -> i64\n{\n    return 2;\n}\nfn c() -> i64\n{\n    return 3;\n}\n", "c", 40), "return 3;")
+  example not contains(window("// top\nfn a() -> i64\n{\n    return 1;\n}\nfn b() -> i64\n{\n    return 2;\n}\nfn c() -> i64\n{\n    return 3;\n}\n", "c", 40), "return 1;")
+  example starts_with(window("// top\nfn a() -> i64\n{\n    return 1;\n}\nfn b() -> i64\n{\n    return 2;\n}\nfn c() -> i64\n{\n    return 3;\n}\n", "c", 40), "// top\n// ...")
+{
+    if text.len <= budget { return text; }
+    let ls = lines(text);
+    var lo = 0;
+    var hi = 0;
+    for p in parts(text) {
+        if p.name == name { lo = p.first; hi = p.last; }
+    }
+    var top = 0;
+    var size = 0;
+    while top < 25 and top < lo and size + ls[top].len + 1 <= budget / 4 { size += ls[top].len + 1; top += 1; }
+    for i in lo..hi + 1 { size += ls[i].len + 1; }
+    var grew = true;
+    while grew {
+        grew = false;
+        if lo > top and size + ls[lo - 1].len + 1 <= budget { lo -= 1; size += ls[lo].len + 1; grew = true; }
+        if hi < ls.len - 1 and size + ls[hi + 1].len + 1 <= budget { hi += 1; size += ls[hi].len + 1; grew = true; }
+    }
+    var out = "";
+    for i in 0..top { out = f"{out}{ls[i]}\n"; }
+    if lo > top { out = f"{out}// ...\n"; }
+    for i in lo..hi + 1 { out = f"{out}{ls[i]}\n"; }
+    if hi < ls.len - 1 { out = f"{out}// ...\n"; }
+    return out;
+}
+
+// Text cut at a line boundary to at most budget characters, marking the cut.
+pub fn capped(text: str, budget: i64) -> str uses Alloc
+  example capped("a\nb\n", 10) == "a\nb\n"
+  example capped("aaaa\nbbbb\ncccc\n", 11) == "aaaa\nbbbb\n// ...\n"
+{
+    if text.len <= budget { return text; }
+    var out = "";
+    for l in lines(text) {
+        if out.len + l.len + 1 > budget { return f"{out}// ...\n"; }
+        out = f"{out}{l}\n";
+    }
+    return out;
+}

@@ -2,13 +2,14 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "c388179cc6ae5d6d322e01f9b1facc37e80ac19ddfe163d85404849a68eb62fe",
+  "main.vow": "bdbc92581c561cba2c7d8607758a70783fd3c0104f271ae61b4af1500fed4e5d",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c",
-  "update.vow": "5746f7d2514639626015a0a2db887bea72df3cc0f21183be3d03b533c394f7da",
-  "forge.vow": "955c7efbe33496eda3e9fa3bc993f4b73b4974186ccdf6c1a77acabcc9bb2377",
+  "update.vow": "81c31d3411f4dbf43ce95563167b8891f0394eccc43ef80230ae84536fd28d78",
+  "forge.vow": "5c9c7c74e21005e9f8b715e03aa8882a285672f46301ed75e1770d7e756c401b",
   "policy.vow": "b1bbdd16d52e56d230a2ea75b8b2c836e2b389695b78cd89f179a9f65678a033",
-  "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0"
+  "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0",
+  "review.vow": "a4f948e30d72e9a0637e558e0e3c6d1e0acacb21080e8a5021706b6cdb1006be"
  },
  "fns": {
   "with_tools": {
@@ -339,6 +340,18 @@
    "ensures": [],
    "examples": 2
   },
+  "window": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "capped": {
+   "file": "forge.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
   "parse_policy": {
    "file": "policy.vow",
    "requires": [],
@@ -428,6 +441,18 @@
    "requires": [],
    "ensures": [],
    "examples": 3
+  },
+  "fn_changes": {
+   "file": "review.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "line_diff": {
+   "file": "review.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
   }
  }
 }
