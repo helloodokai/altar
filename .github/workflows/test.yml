@@ -22,7 +22,7 @@ jobs:
       - name: Check and test
         run: |
           "$RUNNER_TEMP/vow/bin/vowc" check main.vow
-          for f in parts.vow reading.vow main.vow; do "$RUNNER_TEMP/vow/bin/vowc" test "$f"; done
+          for f in parts.vow reading.vow update.vow main.vow; do "$RUNNER_TEMP/vow/bin/vowc" test "$f"; done
 
   windows:
     runs-on: windows-latest
@@ -49,4 +49,4 @@ jobs:
           PYTHONPATH: ../vow
         run: |
           python -m vowc check main.vow
-          for f in parts.vow reading.vow main.vow; do python -m vowc test "$f"; done
+          for f in parts.vow reading.vow update.vow main.vow; do python -m vowc test "$f"; done

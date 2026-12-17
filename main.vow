@@ -6,6 +6,7 @@
 
 import "parts";
 import "reading";
+import "update";
 
 pub struct Settings { provider: str, model: str, vowc: str, root: str, }
 pub struct Keys { anthropic: bool, openai: bool, }
@@ -19,6 +20,23 @@ pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[s
                  gh: bool, pr_url: str, pr_title: str, checks: List[Check], comments: List[Comment], }
 
 const TRIES: i64 = 4;
+
+// ---- running programs -------------------------------------------------------------
+
+// An app opened from the Finder or a launcher gets a bare PATH, without the folders where vowc, gh and Homebrew's
+// git usually live; these are added in front, on a Mac and on Linux.
+fn with_tools(cmd: str, windows: bool) -> str uses Alloc
+  example with_tools("gh auth status", true) == "gh auth status"
+  example with_tools("gh auth status", false) == "PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; gh auth status"
+{
+    if windows { return cmd; }
+    return f"PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; {cmd}";
+}
+
+// Runs one command line with the tools folders on the PATH; its output as text.
+fn sh(cmd: str) -> str uses Env, Proc, Alloc {
+    return run(with_tools(cmd, env("OS", "") == "Windows_NT"));
+}
 
 // ---- settings --------------------------------------------------------------------
 
@@ -124,7 +142,7 @@ pub fn functions(root: str, rel: str) -> List[Fn] uses Env, Fs(read), Proc, Allo
     let s = settings();
     let path = path_of(root, rel);
     let text = read_file(path);
-    let manifest = run(vowc_cmd(s, f"manifest {shell_quote(path)}"));
+    let manifest = sh(vowc_cmd(s, f"manifest {shell_quote(path)}"));
     var out = list(Fn);
     for p in parts(text) {
         var may = "";
@@ -151,7 +169,7 @@ pub fn functions(root: str, rel: str) -> List[Fn] uses Env, Fs(read), Proc, Allo
 }
 
 fn check_file(s: Settings, path: str) -> List[Problem] uses Proc, Alloc {
-    return problems(run(vowc_cmd(s, f"check {shell_quote(path)}")));
+    return problems(sh(vowc_cmd(s, f"check {shell_quote(path)}")));
 }
 
 // Puts a header back in its file (a new function when name is ""), then checks the file.
@@ -175,7 +193,7 @@ pub fn strength(root: str, rel: str) -> List[Strength] uses Env, Fs(read), Proc,
 {
     let s = settings();
     var out = list(Strength);
-    for l in lines(run(vowc_cmd(s, f"review --strength {shell_quote(path_of(root, rel))}"))) {
+    for l in lines(sh(vowc_cmd(s, f"review --strength {shell_quote(path_of(root, rel))}"))) {
         let st = strength_of(l);
         if st.name != "" { out.push(st); }
     }
@@ -203,7 +221,7 @@ fn guide(root: str, s: Settings) -> str uses Env, Fs, Proc, Alloc {
         let spare = f"{settings_path()}-guide";
         g = try_read_file(f"{spare}/AGENTS.md", "");
         if g == "" {
-            let made = run(vowc_cmd(s, f"new {shell_quote(spare)}"));
+            let made = sh(vowc_cmd(s, f"new {shell_quote(spare)}"));
             g = try_read_file(f"{spare}/AGENTS.md", "");
         }
     }
@@ -249,7 +267,7 @@ pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc,
         write_file(path, put(original, name, header, body));
         var ps = check_file(s, path);
         if has_error(ps) {
-            let fixed = run(vowc_cmd(s, f"fix {shell_quote(path)}"));
+            let fixed = sh(vowc_cmd(s, f"fix {shell_quote(path)}"));
             ps = check_file(s, path);
         }
         if has_error(ps) {
@@ -258,7 +276,7 @@ pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc,
             feedback = f"\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
             continue;
         }
-        let tested = run(vowc_cmd(s, f"test {shell_quote(path)}"));
+        let tested = sh(vowc_cmd(s, f"test {shell_quote(path)}"));
         if last_status() != 0 and fails_for(tested, name) {
             feedback = f"\n\nYour last body compiled but vowc test failed:\n{tested}\nWrite it again.";
             continue;
@@ -272,11 +290,11 @@ pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc,
 // ---- git and GitHub ---------------------------------------------------------------
 
 fn git(root: str, args: str) -> str uses Proc, Alloc {
-    return trim(run(f"git -C {shell_quote(root)} {args} 2>&1"));
+    return trim(sh(f"git -C {shell_quote(root)} {args} 2>&1"));
 }
 
 fn in_root(root: str, cmd: str) -> str uses Proc, Alloc {
-    return trim(run(f"cd {shell_quote(root)} && {cmd} 2>&1"));
+    return trim(sh(f"cd {shell_quote(root)} && {cmd} 2>&1"));
 }
 
 fn base_branch(root: str) -> str uses Proc, Alloc {
@@ -301,8 +319,8 @@ pub fn git_state(root: str) -> Git uses Env, Fs(read), Proc, Alloc {
     }
     let base = base_branch(root);
     let changed = lines(git(root, "status --porcelain")).len;
-    let power = power_lines(run(vowc_cmd(s, f"review {vow_args(root)} --base {shell_quote(base)}")));
-    let signed = run("gh auth status 2>&1");
+    let power = power_lines(sh(vowc_cmd(s, f"review {vow_args(root)} --base {shell_quote(base)}")));
+    let signed = sh("gh auth status 2>&1");
     let gh = last_status() == 0;
     var g = Git { repo: true, branch: branch, base: base, changed: changed, power: power, message: commit_message(power),
                   gh: gh, pr_url: "", pr_title: "", checks: list(Check), comments: list(Comment), };
@@ -356,7 +374,7 @@ pub fn open_pr(root: str, title: str) -> str uses Env, Fs, Proc, Alloc {
     let base = base_branch(root);
     let pushed = git(root, "push -u origin HEAD");
     if last_status() != 0 { return pushed; }
-    let body = run(vowc_cmd(s, f"review {vow_args(root)} --base {shell_quote(base)} --markdown"));
+    let body = sh(vowc_cmd(s, f"review {vow_args(root)} --base {shell_quote(base)} --markdown"));
     let note = f"{settings_path()}.pr.md";
     write_file(note, body);
     let made = in_root(root, f"gh pr create --base {shell_quote(base)} --title {shell_quote(trim(title))} --body-file {shell_quote(note)}");
@@ -367,3 +385,31 @@ pub fn open_pr(root: str, title: str) -> str uses Env, Fs, Proc, Alloc {
 pub fn open_link(url: str) -> bool uses Open {
     return open_url(url);
 }
+
+// ---- updates ---------------------------------------------------------------------
+
+pub struct Update { current: str, latest: str, newer: bool, error: str, }
+
+// This build's version, for the settings sheet.
+pub fn current_version() -> str uses Alloc { return version(); }
+
+// The latest release on GitHub, and whether it is newer than this build. While the repository is private,
+// GitHub's public answer is "Not Found", so it asks a signed-in gh instead.
+pub fn check_update() -> Update uses Proc, Net("api.github.com") timeout 10 {
+    let head = list_of([f"User-Agent: altar/{version()} (https://github.com/helloodokai/altar)", "Accept: application/vnd.github+json"]);
+    let r = http_request("GET", releases_url(), head, "");
+    var tag = release_tag(r.body);
+    if not r.ok or tag == "" { tag = sh("gh release view --repo helloodokai/altar --json tagName -q .tagName 2>/dev/null").trim(); }
+    if tag == "" or not tag.starts_with("v") { return Update { current: version(), latest: "", newer: false, error: "Couldn't reach GitHub", }; }
+    return Update { current: version(), latest: tag, newer: is_newer(version(), tag), error: "", };
+}
+
+// On a Mac or Linux, runs the install line as its own process: it fetches the latest release, puts it in place
+// of this one (your settings and keys stay) and opens it. On Windows it opens the release page instead.
+pub fn install_update() -> bool uses Env, Proc, Open {
+    if env("OS", "") == "Windows_NT" { return open_url(release_page()); }
+    let line = f"{{ curl -fsSL {installer_url()} || gh api -H 'Accept: application/vnd.github.raw' repos/helloodokai/altar/contents/install.sh; }} | sh";
+    sh(f"nohup sh -c {shell_quote(line)} >/dev/null 2>&1 &");
+    return last_status() == 0;
+}
+

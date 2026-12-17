@@ -1,0 +1,96 @@
+name: release
+# Push a tag like v0.1.0 to build Altar for macOS, Linux and Windows and publish it as a release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unix:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            asset: Altar-macos-arm64.zip
+          - os: ubuntu-latest
+            asset: Altar-linux-x86_64.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag matches the app's version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: grep -q "return \"${GITHUB_REF_NAME#v}\";" update.vow || { echo "update.vow says another version than $GITHUB_REF_NAME"; exit 1; }
+      - name: Get Vow (the version in VOW_REF)
+        run: |
+          git clone --quiet https://github.com/helloodokai/vow.git "$RUNNER_TEMP/vow"
+          git -C "$RUNNER_TEMP/vow" checkout --quiet "$(cat VOW_REF)"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential clang libsqlite3-dev libwebkit2gtk-4.1-dev libsecret-tools
+      - name: Test
+        run: for f in parts.vow reading.vow update.vow main.vow; do "$RUNNER_TEMP/vow/bin/vowc" test "$f"; done
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "$RUNNER_TEMP/vow/bin/vowc" build main.vow --app --release -o dist/Altar.app
+          ditto -c -k --keepParent dist/Altar.app "${{ matrix.asset }}"
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/Altar
+          "$RUNNER_TEMP/vow/bin/vowc" build main.vow --app --release -o dist/Altar/Altar
+          cp icon.png dist/Altar/icon.png
+          tar -czf "${{ matrix.asset }}" -C dist Altar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: git zip mingw-w64-ucrt-x86_64-gcc
+      - name: Get Vow (the version in VOW_REF)
+        run: |
+          git clone --quiet https://github.com/helloodokai/vow.git ../vow
+          git -C ../vow checkout --quiet "$(cat VOW_REF)"
+      - name: Build
+        env:
+          VOW_CC: gcc
+          PYTHONPATH: ../vow
+        run: |
+          mkdir -p dist/Altar
+          python -m vowc build main.vow --app --release -o dist/Altar/Altar.exe
+          cp icon.png dist/Altar/
+          (cd dist && zip -qr ../Altar-windows-x86_64.zip Altar)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Altar-windows-x86_64.zip
+          path: Altar-windows-x86_64.zip
+
+  release:
+    needs: [unix, windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --title "Altar $GITHUB_REF_NAME" \
+            --notes "Install or update on a Mac or Linux: curl -fsSL https://raw.githubusercontent.com/helloodokai/altar/main/install.sh | sh. On Windows: unzip Altar-windows-x86_64.zip and run Altar.exe." \
+            || gh release upload "$GITHUB_REF_NAME" assets/* --clobber --repo "$GITHUB_REPOSITORY"

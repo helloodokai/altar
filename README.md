@@ -34,6 +34,20 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
 - Altar's own effects are in its headers: `vowc review main.vow` shows every function that runs a program,
   calls a model or writes a file.
 
+## Install
+
+On a Mac (Apple silicon) or Linux (x86_64):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/helloodokai/altar/main/install.sh | sh
+```
+
+On Windows, download `Altar-windows-x86_64.zip` from the [latest release](https://github.com/helloodokai/altar/releases/latest),
+unzip it and run `Altar.exe`. Altar needs `vowc` on your PATH (or its path in Settings), and `gh` for pull requests.
+
+Altar checks for a new version when it opens and says so in the top bar; one click installs it and reopens.
+Settings also has "Check for updates". Releases are made by pushing a tag `vX.Y.Z` that matches `version()` in `update.vow`.
+
 ## Build it
 
 ```sh
@@ -51,6 +65,7 @@ model, install [Ollama](https://ollama.com) and pull one, for example `ollama pu
 
 - `parts.vow`: reads a Vow file as headers and bodies, without the compiler. All pure.
 - `reading.vow`: reads what vowc, git and gh print. All pure.
+- `update.vow`: Altar's version and how to compare it with a release. All pure.
 - `main.vow`: the functions the page calls (settings, files, the model, git and GitHub).
 - `ui/index.html`: the window.
 - `docs/`: the site.

@@ -2,11 +2,18 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "4f812c450d70371e3c38c96f1cc254a1db60294d58d4271ec4bc394666221876",
+  "main.vow": "391632f12d00091f293eb616c65fa567889afe4183f276e843e2afcbbb2a6051",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
-  "reading.vow": "ad1160853e9a3367ade122ef944774ce497188d8630b29f1de9dda0062dff320"
+  "reading.vow": "ad1160853e9a3367ade122ef944774ce497188d8630b29f1de9dda0062dff320",
+  "update.vow": "f43344bccd32ee475fd9525b716ac0ea5ab134b9ef23e41cab39a0c3c670a1b5"
  },
  "fns": {
+  "with_tools": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
   "key_name": {
    "file": "main.vow",
    "requires": [],
@@ -218,6 +225,30 @@
    "requires": [],
    "ensures": [],
    "examples": 6
+  },
+  "part": {
+   "file": "update.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "numbers": {
+   "file": "update.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "is_newer": {
+   "file": "update.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "release_tag": {
+   "file": "update.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
   }
  }
 }

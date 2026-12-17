@@ -36,7 +36,7 @@
   .btn:hover { border-color: var(--mute); }
   .btn.go { background: var(--green-soft); color: var(--green); border-color: rgba(50,205,50,.45); }
   .btn.go:hover { background: var(--green); color: #061006; border-color: var(--green); }
-  .btn.busy { pointer-events: none; animation: breathe 1.6s ease-in-out infinite; }
+  .btn.busy, .ghost.busy { pointer-events: none; animation: breathe 1.6s ease-in-out infinite; }
   .ghost { color: var(--soft); padding: 4px 6px; } .ghost:hover { color: var(--ink); }
   @keyframes breathe { 50% { opacity: .45; } }
 
@@ -135,6 +135,9 @@
   .seg button.on { background: var(--raise); color: var(--ink); box-shadow: inset 0 -2px var(--green); }
   .card label { display: block; font-size: 11.5px; color: var(--mute); margin: 12px 0 5px; }
   .card .end { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+  .about { display: flex; align-items: center; gap: 12px; padding-top: 16px; margin-top: 20px; border-top: 1px solid var(--faint); font-size: 12.5px; color: var(--soft); }
+  .about b { color: var(--ink); font-weight: 500; }
+  .news { color: var(--green); border-color: rgba(50,205,50,.4); }
 </style>
 </head>
 <body>
@@ -142,6 +145,7 @@
   <div class="mark"><i></i>Altar</div>
   <div class="crumb" id="crumb"></div>
   <div class="grow"></div>
+  <button class="pill news" id="news" data-vow-nodrag hidden></button>
   <span class="pill" id="branch" hidden></span>
   <button class="pill" id="model" data-vow-nodrag></button>
   <button class="btn go" id="write" data-vow-nodrag hidden>Write the bodies</button>
@@ -165,6 +169,7 @@
     <label for="vowc">vowc</label>
     <input class="field" id="vowc" spellcheck="false">
     <div class="end"><button class="ghost" id="forget">Forget key</button><div class="grow"></div><button class="btn" id="cancel">Cancel</button><button class="btn go" id="savecfg">Save</button></div>
+    <div class="about"><span><b>Altar <span id="ver"></span></b> <span id="upd"></span></span><div class="grow"></div><button class="ghost" id="chk">Check for updates</button></div>
   </div>
 </div>
 <div class="say" id="say"></div>
@@ -392,6 +397,24 @@ $("savecfg").onclick = async () => {
   S = { ...S, provider: prov, model: $("mname").value.trim() || MODELS[prov], vowc: $("vowc").value.trim() || "vowc" };
   await vow.save_settings(S); paintModel(); $("sheet").classList.remove("on");
 };
+/* ---- updates ---- */
+let latest = null;
+async function checkUpdate(quiet) {
+  $("chk").classList.add("busy");
+  const u = await vow.check_update(); $("chk").classList.remove("busy");
+  latest = u.newer ? u.latest : null;
+  $("news").hidden = !latest; if (latest) $("news").textContent = `${latest} is out · Update`;
+  $("upd").textContent = u.error ? `· ${u.error}` : latest ? `· ${latest} is out` : "· up to date";
+  $("chk").textContent = latest ? `Update to ${latest}` : "Check for updates";
+  if (!quiet && u.error) say(u.error);
+}
+async function installUpdate() {
+  say(`Installing ${latest}. Altar will close and open again.`);
+  if (!(await vow.install_update())) say("Couldn't start the update.");
+}
+$("news").onclick = installUpdate;
+$("chk").onclick = () => latest ? installUpdate() : checkUpdate(false);
+
 function paintModel() { $("model").textContent = S.model; }
 $("model").onclick = openSettings;
 $("write").onclick = writeBodies;
@@ -403,6 +426,7 @@ addEventListener("keydown", (e) => {
 
 (async () => {
   S = await vow.settings(); paintModel();
+  $("ver").textContent = await vow.current_version(); checkUpdate(true);
   if (S.root) { try { await load(S.root); } catch { welcome(); } } else welcome();
 })();
 </script>
