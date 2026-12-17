@@ -17,14 +17,14 @@ pub struct Keys { anthropic: bool, openai: bool, }
 pub struct Fn { name: str, header: str, body: str, may: str, line: i64, unwritten: bool,
                 n_requires: i64, n_ensures: i64, n_examples: i64, }
 pub struct Saved { ok: bool, problems: List[Problem], }
-pub struct Written { ok: bool, tries: i64, why: str, misses: List[Attempt], }
 pub struct Check { name: str, state: str, }
 pub struct ProjectDraft { files: List[DraftFile], rules: List[Rule], words: List[str], problems: List[str], why: str, }
 pub struct PolicyView { exists: bool, rules: List[Rule], words: List[str], breaches: List[Breach], }
 pub struct Comment { file: str, fn_name: str, who: str, body: str, }
 pub struct Changed { file: str, change: FnChange, may: str, tests: str, header_diff: List[DiffLine], body_diff: List[DiffLine], }
-pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str,
-                 gh: bool, pr_url: str, pr_title: str, checks: List[Check], comments: List[Comment], }
+pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str, }
+// The project on GitHub, through the gh program: slower to ask than git, so the page asks less often.
+pub struct Hub { gh: bool, remote: bool, pr_url: str, pr_title: str, checks: List[Check], comments: List[Comment], }
 
 const TRIES: i64 = 4;
 
@@ -225,13 +225,17 @@ struct Reply { ok: bool, text: str, }
 
 // A plan for a whole project can take a reasoning model minutes; the default 120 seconds cut it off.
 fn ask_model(s: Settings, system: str, prompt: str) -> Reply uses Model, Alloc timeout 600 {
+    let t = chat_turn(chat_for(s, system, prompt), list(str));
+    if t.stop == "error" { return Reply { ok: false, text: t.text, }; }
+    return Reply { ok: true, text: t.text, };
+}
+
+// One question for the model the settings name.
+fn chat_for(s: Settings, system: str, prompt: str) -> str uses Alloc {
     var c = chat_new(system);
     c = chat_model(c, model_name(s.provider, s.model));
     if s.provider == "ollama" { c = chat_think(c, false); }
-    c = chat_add(c, "user", prompt);
-    let t = chat_turn(c, list(str));
-    if t.stop == "error" { return Reply { ok: false, text: t.text, }; }
-    return Reply { ok: true, text: t.text, };
+    return chat_add(c, "user", prompt);
 }
 
 // The Vow guide for the model: the project's own AGENTS.md, else the one this vowc writes into new
@@ -282,77 +286,115 @@ fn others_of(root: str, rel: str) -> str uses Fs(read), Alloc {
     return f"The pub functions in the project's other files, which this file can call (through its imports):\n```vow\n{capped(out, 3000)}```\n\n";
 }
 
-// The model in s writes one function's body in the file at path, until vowc check and vowc test pass or TRIES
-// runs out. A body that never passes is taken back out, so the file is never left broken.
-fn write_loop(s: Settings, guide_text: str, path: str, name: str, others: str) -> Written uses Fs, Proc, Model, Alloc {
-    let original = read_file(path);
-    let header = header_of(original, name);
-    var misses = list(Attempt);
-    if header == "" { return Written { ok: false, tries: 0, why: f"no function called {name}", misses: misses, }; }
-    let system = body_system(guide_text, s.model);
-    var feedback = "";
+// One body being written: everything the next try needs. A try that fails feeds its errors to the next.
+struct Writing { s: Settings, root: str, rel: str, path: str, name: str, header: str, was: str, context: str,
+                 record: bool, system: str, others: str, first: str, feedback: str, tries: i64, misses: List[Attempt], }
+
+union Next { Again(Writing), Done(Written), }
+
+// The first try at a body for name in the file at path. was is the body to put back if no try passes.
+fn begin(s: Settings, guide_text: str, root: str, rel: str, path: str, name: str, others: str, record: bool) -> Next uses Fs(read), Alloc {
+    let text = read_file(path);
+    let header = header_of(text, name);
+    if header == "" { return Next.Done(Written { ok: false, tries: 0, why: f"no function called {name}", misses: list(Attempt), }); }
+    var first = "";
     if name == "main" {   // main has no examples to hold it, so it must only join up functions that do
-        feedback = "\n\nmain has no tests. Keep it short: read the input, call the project's functions above, print or write the result. Never redo their work here.";
+        first = "\n\nmain has no tests. Keep it short: read the input, call the project's functions above, print or write the result. Never redo their work here.";
     }
-    let first = feedback;
-    var tries = 0;
-    while tries < TRIES {
-        tries += 1;
-        let r = ask_model(s, system, f"{others}The file:\n```vow\n{window(original, name, 9000)}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
-        if not r.ok {
-            write_file(path, original);
-            return Written { ok: false, tries: tries, why: r.text, misses: misses, };
-        }
-        let body = body_from(r.text);
-        if body == "" {
-            feedback = f"{first}\n\nYour last reply had no body from {{ to }}. Reply with the body in a ```vow block.";
-            misses.push(Attempt { body: r.text, why: "no body in the reply", });
-            continue;
-        }
-        write_file(path, put(original, name, header, body));
-        var ps = check_file(s, path);
-        if has_error(ps) {
-            let fixed = sh(vowc_cmd(s, f"fix {shell_quote(path)}"));
-            ps = check_file(s, path);
-        }
-        if has_error(ps) {
-            var why = list(str);
-            for p in ps { why.push(f"line {p.line}: {p.code} {p.msg} {p.fix}"); }
-            misses.push(Attempt { body: body, why: join(why, "\n"), });
-            feedback = f"{first}\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
-            continue;
-        }
-        let tested = sh(vowc_cmd(s, f"test {shell_quote(path)}"));
-        let loose = contract_fault(tested, name);
-        if loose != "" {   // no body can fix a header that is too loose; that needs the person
-            write_file(path, original);
-            return Written { ok: false, tries: tries, why: f"The contract needs tightening, not the body: {loose}", misses: misses, };
-        }
-        if last_status() != 0 and fails_for(tested, name) {
-            misses.push(Attempt { body: body, why: tested, });
-            feedback = f"{first}\n\nYour last body compiled but vowc test failed:\n{capped(tested, 3000)}\nWrite it again.";
-            continue;
-        }
-        return Written { ok: true, tries: tries, why: "", misses: misses, };
-    }
-    write_file(path, original);
-    return Written { ok: false, tries: tries, why: trim(feedback), misses: misses, };
+    return Next.Again(Writing { s: s, root: root, rel: rel, path: path, name: name, header: header, was: body_of(text, name),
+                           context: text, record: record, system: body_system(guide_text, s.model), others: others,
+                           first: first, feedback: first, tries: 0, misses: list(Attempt), });
 }
 
-// The model writes one function's body (see write_loop). When the person keeps training data, a body that
-// passes is added to the record with the file it was written in and the attempts that failed.
+// What the model is sent for the next try: the file around the function, its header, and what went wrong last time.
+fn try_prompt(w: Writing) -> str uses Fs(read), Alloc {
+    return f"{w.others}The file:\n```vow\n{window(read_file(w.path), w.name, 9000)}\n```\n\nWrite the body of `{w.name}`, whose header is:\n```vow\n{w.header}\n```{w.feedback}";
+}
+
+// Takes back a body that never passed, so the file is never left broken.
+fn give_up(w: Writing, tries: i64, why: str) -> Next uses Fs, Alloc {
+    write_file(w.path, put(read_file(w.path), w.name, w.header, w.was));
+    return Next.Done(Written { ok: false, tries: tries, why: why, misses: w.misses, });
+}
+
+// One try's reply, held to the header by vowc check and vowc test: done, or another try with the errors.
+fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
+    var n = w;
+    n.tries += 1;
+    if not r.ok { return give_up(n, n.tries, r.text); }
+    let body = body_from(r.text);
+    if body == "" {
+        n.misses.push(Attempt { body: r.text, why: "no body in the reply", });
+        n.feedback = f"{n.first}\n\nYour last reply had no body from {{ to }}. Reply with the body in a ```vow block.";
+        return again(n);
+    }
+    write_file(n.path, put(read_file(n.path), n.name, n.header, body));
+    var ps = check_file(n.s, n.path);
+    if has_error(ps) {
+        let fixed = sh(vowc_cmd(n.s, f"fix {shell_quote(n.path)}"));
+        ps = check_file(n.s, n.path);
+    }
+    if has_error(ps) {
+        var why = list(str);
+        for p in ps { why.push(f"line {p.line}: {p.code} {p.msg} {p.fix}"); }
+        n.misses.push(Attempt { body: body, why: join(why, "\n"), });
+        n.feedback = f"{n.first}\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
+        return again(n);
+    }
+    let tested = sh(vowc_cmd(n.s, f"test {shell_quote(n.path)}"));
+    let loose = contract_fault(tested, n.name);
+    if loose != "" { return give_up(n, n.tries, f"The contract needs tightening, not the body: {loose}"); }   // that needs the person
+    if last_status() != 0 and fails_for(tested, n.name) {
+        n.misses.push(Attempt { body: body, why: tested, });
+        n.feedback = f"{n.first}\n\nYour last body compiled but vowc test failed:\n{capped(tested, 3000)}\nWrite it again.";
+        return again(n);
+    }
+    return Next.Done(Written { ok: true, tries: n.tries, why: "", misses: n.misses, });
+}
+
+fn again(w: Writing) -> Next uses Fs, Alloc {
+    if w.tries < TRIES { return Next.Again(w); }
+    return give_up(w, w.tries, trim(w.feedback));
+}
+
+// A body that passes goes into the training record, when the person keeps one, with the tries that failed.
+fn keep_record(w: Writing, done: Written) uses Env, Fs, Clock, Alloc {
+    if not done.ok or not w.record { return; }
+    let now = read_file(w.path);
+    append_file(corpus_path(), f"{record_line(now_utc(), w.root, w.rel, w.name, w.header, w.context, body_of(now, w.name), model_name(w.s.provider, w.s.model), done.misses)}\n");
+}
+
+// The model in w.s writes the body, waiting for each reply (main's loop does the same without waiting).
+fn write_loop(first: Next) -> Written uses Env, Fs, Proc, Model, Clock, Alloc {
+    var next = first;
+    while true {
+        match next {
+            Done(d) => { return d; }
+            Again(w) => {
+                let r = ask_model(w.s, w.system, try_prompt(w));
+                let after_w = after(w, r);
+                match after_w {
+                    Done(d) => { keep_record(w, d); }
+                    Again(x) => {}
+                }
+                next = after_w;
+            }
+        }
+    }
+    return Written { ok: false, tries: 0, why: "", misses: list(Attempt), };
+}
+
+// The model writes one function's body until vowc check and vowc test pass, or TRIES runs out. main's loop
+// answers this call itself, in the background; this body is what it would do waiting.
 pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc, Model, Clock, Alloc
   requires safe_rel(rel)
 {
+    return write_loop(start_write(root, rel, name));
+}
+
+fn start_write(root: str, rel: str, name: str) -> Next uses Env, Fs, Proc, Alloc {
     let s = settings();
-    let path = path_of(root, rel);
-    let context = try_read_file(path, "");
-    let w = write_loop(s, guide(root, s), path, name, others_of(root, rel));
-    if w.ok and s.record {
-        let now = read_file(path);
-        append_file(corpus_path(), f"{record_line(now_utc(), root, rel, name, header_of(now, name), context, body_of(now, name), model_name(s.provider, s.model), w.misses)}\n");
-    }
-    return w;
+    return begin(s, guide(root, s), root, rel, path_of(root, rel), name, others_of(root, rel), s.record);
 }
 
 // ---- making functions in volume ----------------------------------------------------
@@ -510,9 +552,13 @@ pub fn create_project(parent: str, name: str, draft: ProjectDraft, want: str) ->
 
 // How well a model writes a body that already passes: on a copy of the project, the body is taken out and
 // the model writes it again to the same header. The project itself is never touched, and nothing is recorded.
-pub fn bench(root: str, rel: str, name: str, provider: str, model: str) -> Written uses Env, Fs, Proc, Model, Alloc
+pub fn bench(root: str, rel: str, name: str, provider: str, model: str) -> Written uses Env, Fs, Proc, Model, Clock, Alloc
   requires safe_rel(rel)
 {
+    return write_loop(start_bench(root, rel, name, provider, model));
+}
+
+fn start_bench(root: str, rel: str, name: str, provider: str, model: str) -> Next uses Env, Fs, Proc, Alloc {
     var s = settings();
     let g = guide(root, s);
     s.provider = provider;
@@ -525,7 +571,7 @@ pub fn bench(root: str, rel: str, name: str, provider: str, model: str) -> Writt
     let path = f"{copy}/{rel}";
     let text = read_file(path);
     write_file(path, put(text, name, header_of(text, name), "{\n    panic(\"not written yet\");\n}"));
-    return write_loop(s, g, path, name, others_of(root, rel));
+    return begin(s, g, copy, rel, path, name, others_of(root, rel), false);
 }
 
 // ---- the policy: vow.policy next to main.vow ---------------------------------------
@@ -591,30 +637,37 @@ fn vow_args(root: str) -> str uses Fs(read), Alloc {
     return join(qs, " ");
 }
 
-// Where the project stands: branch, uncommitted files, what changed in power since the base, and its PR.
+// Where the project stands: branch, uncommitted files, and what changed in power since the base. Only git and
+// vowc, so it is quick enough to ask after every save.
 pub fn git_state(root: str) -> Git uses Env, Fs(read), Proc, Alloc {
     let s = settings();
     let branch = git(root, "rev-parse --abbrev-ref HEAD");
-    if last_status() != 0 {
-        return Git { repo: false, branch: "", base: "", changed: 0, power: list(str), message: "", gh: false,
-                     pr_url: "", pr_title: "", checks: list(Check), comments: list(Comment), };
-    }
+    if last_status() != 0 { return Git { repo: false, branch: "", base: "", changed: 0, power: list(str), message: "", }; }
     let base = base_branch(root);
     let changed = lines(git(root, "status --porcelain")).len;
     let power = power_lines(sh(vowc_cmd(s, f"review {vow_args(root)} --base {shell_quote(base)}")));
-    let signed = sh("gh auth status 2>&1");
-    let gh = last_status() == 0;
-    var g = Git { repo: true, branch: branch, base: base, changed: changed, power: power, message: commit_message(power),
-                  gh: gh, pr_url: "", pr_title: "", checks: list(Check), comments: list(Comment), };
-    if not gh or branch == base { return g; }
+    return Git { repo: true, branch: branch, base: base, changed: changed, power: power, message: commit_message(power), };
+}
+
+// The project on GitHub: whether gh is signed in, whether the project has a remote, and the branch's PR with its
+// checks and review comments (each placed on the function its line falls in).
+pub fn github(root: str) -> Hub uses Env, Fs(read), Proc, Alloc {
+    let origin = git(root, "remote get-url origin");
+    var h = Hub { gh: false, remote: last_status() == 0, pr_url: "", pr_title: "", checks: list(Check), comments: list(Comment), };
+    if not h.remote or git(root, "rev-parse --abbrev-ref HEAD") == base_branch(root) {
+        let signed = sh("gh auth status 2>&1");
+        h.gh = last_status() == 0;
+        return h;
+    }
     let pr = in_root(root, "gh pr view --json number,url,title,statusCheckRollup");
-    if not json_valid(pr) { return g; }
-    g.pr_url = json_str(pr, "url", "");
-    g.pr_title = json_str(pr, "title", "");
+    h.gh = not contains(pr, "gh auth login");
+    if not json_valid(pr) { return h; }
+    h.pr_url = json_str(pr, "url", "");
+    h.pr_title = json_str(pr, "title", "");
     for i in 0..json_len(pr, "statusCheckRollup") {
         var state = json_str(pr, f"statusCheckRollup.{i}.conclusion", "");
         if state == "" { state = json_str(pr, f"statusCheckRollup.{i}.status", "PENDING"); }
-        g.checks.push(Check { name: json_str(pr, f"statusCheckRollup.{i}.name", ""), state: to_lower(state), });
+        h.checks.push(Check { name: json_str(pr, f"statusCheckRollup.{i}.name", ""), state: to_lower(state), });
     }
     let n = json_i64(pr, "number", 0);
     let cs = in_root(root, f"gh api repos/{{owner}}/{{repo}}/pulls/{n}/comments");
@@ -623,11 +676,22 @@ pub fn git_state(root: str) -> Git uses Env, Fs(read), Proc, Alloc {
             let file = json_str(cs, f"{i}.path", "");
             var fname = "";
             if safe_rel(file) { fname = fn_at_line(try_read_file(path_of(root, file), ""), json_i64(cs, f"{i}.line", 0)); }
-            g.comments.push(Comment { file: file, fn_name: fname, who: json_str(cs, f"{i}.user.login", ""),
+            h.comments.push(Comment { file: file, fn_name: fname, who: json_str(cs, f"{i}.user.login", ""),
                                       body: json_str(cs, f"{i}.body", ""), });
         }
     }
-    return g;
+    return h;
+}
+
+// A project with no remote yet becomes a private GitHub repository of the same name, with its commits pushed.
+pub fn publish(root: str) -> str uses Proc, Alloc {
+    let name = root.split("/")[root.split("/").len - 1];
+    return in_root(root, f"gh repo create {shell_quote(name)} --private --source . --push");
+}
+
+// Merges the branch's PR once its checks pass, deletes the branch and goes back to the base, brought up to date.
+pub fn merge_pr(root: str) -> str uses Proc, Alloc {
+    return in_root(root, "gh pr merge --merge --delete-branch");
 }
 
 // Every function changed since the last commit, with what it may do and whether its tests pass:
@@ -666,7 +730,7 @@ pub fn new_branch(root: str, name: str) -> str uses Proc, Alloc
     return git(root, f"switch -c {shell_quote(name)}");
 }
 
-// Commits the project's .vow files and their test records, nothing else.
+// Commits the project's .vow files and their test records, nothing else, and pushes a branch already on GitHub.
 pub fn commit(root: str, message: str) -> str uses Fs(read), Proc, Alloc {
     if trim(message) == "" { return "Write a commit message first."; }
     var paths = list(str);
@@ -677,7 +741,11 @@ pub fn commit(root: str, message: str) -> str uses Fs(read), Proc, Alloc {
     }
     if file_exists(policy_path(root)) { paths.push("vow.policy"); }
     let added = git(root, f"add -- {join(paths, " ")}");
-    return git(root, f"commit -m {shell_quote(trim(message))}");
+    let made = git(root, f"commit -m {shell_quote(trim(message))}");
+    let upstream = git(root, "rev-parse --abbrev-ref @{u}");
+    if last_status() != 0 { return made; }
+    let pushed = git(root, "push");   // the branch is on GitHub already, so its PR gets the commit
+    return made;
 }
 
 // Pushes the branch and opens a pull request whose body is vowc's review of what changed.
@@ -744,3 +812,54 @@ pub fn install_update() -> bool uses Env, Proc, Open {
     return last_status() == 0;
 }
 
+
+// ---- the loop ---------------------------------------------------------------------
+
+// The app's one loop. Writing a body (write_body, bench) waits minutes on the model, so main answers those calls
+// itself: each reply streams in the background, the page sees it arrive, and every other call runs meanwhile.
+fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
+    var writing = map(i64, Writing);   // the model's stream -> the body it is writing
+    var caller = map(i64, i64);        // the model's stream -> the page call waiting for the body
+    var said = map(i64, str);          // the model's stream -> its reply so far
+    while true {
+        let e = next_event();
+        if e.kind == "shutdown" { return; }
+        if e.kind == "call" and (e.name == "write_body" or e.name == "bench") {
+            let rel = json_str(e.text, "rel", "");
+            if not safe_rel(rel) { let no = reply_error(e.id, "that file is outside the project"); continue; }
+            let root = json_str(e.text, "root", "");
+            let name = json_str(e.text, "name", "");
+            var next = start_write(root, rel, name);
+            if e.name == "bench" { next = start_bench(root, rel, name, json_str(e.text, "provider", ""), json_str(e.text, "model", "")); }
+            match next {
+                Done(d) => { let sent = reply(e.id, written_json(d)); }
+                Again(w) => {
+                    let st = chat_stream(chat_for(w.s, w.system, try_prompt(w)));
+                    writing.set(st, w); caller.set(st, e.id); said.set(st, "");
+                }
+            }
+        } else if e.kind == "call" {
+            let ran = run_call(e.id);
+        } else if e.kind == "model" and writing.has(e.id) {
+            let so_far = f"{said.get(e.id)}{e.text}";
+            said.set(e.id, so_far);
+            let sent = page_send(f"{{\"writing\": {json_quote(writing.get(e.id).name)}, \"text\": {json_quote(so_far)}}}");
+        } else if e.kind == "model_end" and writing.has(e.id) {
+            let w = writing.get(e.id);
+            let call = caller.get(e.id);
+            var r = Reply { ok: true, text: said.get(e.id), };
+            if e.text != "" { r = Reply { ok: false, text: e.text, }; }
+            writing.remove(e.id); caller.remove(e.id); said.remove(e.id);
+            let next = after(w, r);
+            match next {
+                Done(d) => { keep_record(w, d); let sent = reply(call, written_json(d)); }
+                Again(x) => {
+                    let m = x.misses[x.misses.len - 1];
+                    let told = page_send(f"{{\"tried\": {json_quote(x.name)}, \"why\": {json_quote(m.why)}, \"body\": {json_quote(m.body)}}}");
+                    let st = chat_stream(chat_for(x.s, x.system, try_prompt(x)));
+                    writing.set(st, x); caller.set(st, call); said.set(st, "");
+                }
+            }
+        }
+    }
+}
