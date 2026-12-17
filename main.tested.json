@@ -2,10 +2,10 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "391632f12d00091f293eb616c65fa567889afe4183f276e843e2afcbbb2a6051",
+  "main.vow": "50e097d020f8f7f28c2dd8e84c8ddceccd7e91b6fb0b2ace630f39c462367cd5",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
-  "reading.vow": "ad1160853e9a3367ade122ef944774ce497188d8630b29f1de9dda0062dff320",
-  "update.vow": "f43344bccd32ee475fd9525b716ac0ea5ab134b9ef23e41cab39a0c3c670a1b5"
+  "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c",
+  "update.vow": "70a6ea5d6b27486c426680ca189a255782fc12f0715b6957ca1338f3b87b9b41"
  },
  "fns": {
   "with_tools": {
@@ -221,6 +221,12 @@
    "examples": 4
   },
   "fails_for": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "model_names": {
    "file": "reading.vow",
    "requires": [],
    "ensures": [],

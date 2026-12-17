@@ -189,3 +189,26 @@ pub fn fails_for(out: str, name: str) -> bool
     }
     return false;
 }
+
+// The model names in a provider's list of models: "data.N.id" from Anthropic and OpenAI, "models.N.name" from
+// Ollama. Sorted, so the list reads the same each time; empty when the answer is not a list.
+pub fn model_names(provider: str, answer: str) -> List[str] uses Alloc
+  example model_names("ollama", "{\"models\": [{\"name\": \"qwen3-coder:latest\"}, {\"name\": \"gemma4:12b\"}]}").len == 2
+  example model_names("ollama", "{\"models\": [{\"name\": \"qwen3-coder:latest\"}, {\"name\": \"gemma4:12b\"}]}")[0] == "gemma4:12b"
+  example model_names("anthropic", "{\"data\": [{\"id\": \"claude-opus-5-5\"}]}")[0] == "claude-opus-5-5"
+  example model_names("openai", "{\"data\": [{\"id\": \"gpt-5\"}, {\"id\": \"\"}]}").len == 1
+  example model_names("ollama", "not json").len == 0
+  example model_names("openai", "{\"error\": \"no key\"}").len == 0
+{
+    var out = list(str);
+    if not json_valid(answer) { return out; }
+    var list_at = "data";
+    var name_at = "id";
+    if provider == "ollama" { list_at = "models"; name_at = "name"; }
+    for i in 0..json_len(answer, list_at) {
+        let n = json_str(answer, f"{list_at}.{i}.{name_at}", "");
+        if n.len > 0 { out.push(n); }
+    }
+    out.sort();
+    return out;
+}

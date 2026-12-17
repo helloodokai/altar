@@ -386,6 +386,24 @@ pub fn open_link(url: str) -> bool uses Open {
     return open_url(url);
 }
 
+// ---- models ----------------------------------------------------------------------
+
+// The models a provider offers you, for the settings sheet: Anthropic's and OpenAI's lists (each key goes only to
+// its own host, and only when one is kept), or the models Ollama has on this computer. Empty when it can't tell.
+pub fn models(provider: str) -> List[str] uses Secret, Net("api.anthropic.com", "api.openai.com", "127.0.0.1") timeout 10 {
+    if provider == "ollama" {
+        return model_names("ollama", http_request("GET", "http://127.0.0.1:11434/api/tags", list(str), "").body);
+    }
+    if provider == "openai" {
+        if not has_secret("OPENAI_API_KEY") { return list(str); }
+        let head = list_of([f"Authorization: Bearer {secret("OPENAI_API_KEY", "api.openai.com")}"]);
+        return model_names("openai", http_request("GET", "https://api.openai.com/v1/models", head, "").body);
+    }
+    if not has_secret("ANTHROPIC_API_KEY") { return list(str); }
+    let head = list_of([f"x-api-key: {secret("ANTHROPIC_API_KEY", "api.anthropic.com")}", "anthropic-version: 2023-06-01"]);
+    return model_names("anthropic", http_request("GET", "https://api.anthropic.com/v1/models?limit=100", head, "").body);
+}
+
 // ---- updates ---------------------------------------------------------------------
 
 pub struct Update { current: str, latest: str, newer: bool, error: str, }
