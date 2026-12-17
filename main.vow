@@ -279,7 +279,7 @@ fn others_of(root: str, rel: str) -> str uses Fs(read), Alloc {
         if hs != "" { out = f"{out}// {f}\n{hs}\n"; }
     }
     if out == "" { return ""; }
-    return f"The pub functions in the project's other files, which this file can call (through its imports):\n```vow\n{out}```\n\n";
+    return f"The pub functions in the project's other files, which this file can call (through its imports):\n```vow\n{capped(out, 3000)}```\n\n";
 }
 
 // The model in s writes one function's body in the file at path, until vowc check and vowc test pass or TRIES
@@ -298,7 +298,7 @@ fn write_loop(s: Settings, guide_text: str, path: str, name: str, others: str) -
     var tries = 0;
     while tries < TRIES {
         tries += 1;
-        let r = ask_model(s, system, f"{others}The file:\n```vow\n{original}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
+        let r = ask_model(s, system, f"{others}The file:\n```vow\n{window(original, name, 9000)}\n```\n\nWrite the body of `{name}`, whose header is:\n```vow\n{header}\n```{feedback}");
         if not r.ok {
             write_file(path, original);
             return Written { ok: false, tries: tries, why: r.text, misses: misses, };
@@ -330,7 +330,7 @@ fn write_loop(s: Settings, guide_text: str, path: str, name: str, others: str) -
         }
         if last_status() != 0 and fails_for(tested, name) {
             misses.push(Attempt { body: body, why: tested, });
-            feedback = f"{first}\n\nYour last body compiled but vowc test failed:\n{tested}\nWrite it again.";
+            feedback = f"{first}\n\nYour last body compiled but vowc test failed:\n{capped(tested, 3000)}\nWrite it again.";
             continue;
         }
         return Written { ok: true, tries: tries, why: "", misses: misses, };
