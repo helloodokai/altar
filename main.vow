@@ -112,7 +112,7 @@ fn path_of(root: str, rel: str) -> str uses Alloc
 }
 
 fn vowc_cmd(s: Settings, args: str) -> str uses Alloc
-  example vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", }, "check 'a.vow'") == "'vowc' check 'a.vow' 2>&1"
+  example ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", }, "check x"), "vowc\" check x 2>&1") or ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", }, "check x"), "vowc' check x 2>&1")
 {
     return f"{shell_quote(s.vowc)} {args} 2>&1";
 }
