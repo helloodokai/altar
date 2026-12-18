@@ -375,6 +375,11 @@ fn repeats(misses: List[Attempt], body: str) -> bool
 fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
     var n = w;
     n.tries += 1;
+    if not r.ok and contains(r.text, "timed out") {   // a reasoning model can think past the limit: one missed try
+        n.misses.push(Attempt { body: "", why: r.text, });
+        n.feedback = f"{n.first}\n\nYour last reply took too long to come. Write the body straight away.";
+        return again(n);
+    }
     if not r.ok { return give_up(n, n.tries, r.text); }
     let body = body_from(r.text);
     if body == "" {
@@ -389,6 +394,11 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
     var ps = check_file(n.s, n.path);
     if has_error(ps) {
         let fixed = sh(vowc_cmd(n.s, f"fix {shell_quote(n.path)}"));
+        if header_of(read_file(n.path), n.name) != n.header {   // vowc fix widened the reviewed contract: that is the person's call
+            var need = "";
+            for p in ps { if p.code == "E0501" and need == "" { need = p.msg; } }
+            return give_up(n, n.tries, f"The body needs more than its header allows ({need}). If it should, add that to the header, then write it again.");
+        }
         ps = check_file(n.s, n.path);
     }
     if has_error(ps) {
