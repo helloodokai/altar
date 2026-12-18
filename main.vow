@@ -251,6 +251,14 @@ fn chat_for(s: Settings, system: str, prompt: str) -> str uses Alloc {
     return chat_add(c, "user", prompt);
 }
 
+// A body try for the model the settings name. Ollama Cloud's models think for minutes before a short body
+// (GLM: 29s against under 1s for a three-line function), and vowc check and test catch what thinking would.
+fn body_chat(s: Settings, system: str, prompt: str) -> str uses Alloc {
+    let c = chat_for(s, system, prompt);
+    if s.provider == "ollama-cloud" { return chat_think(c, false); }
+    return c;
+}
+
 // The Vow guide for the model: the project's own AGENTS.md, else the one this vowc writes into new
 // projects (made once in a folder beside the settings), so it always matches the compiler in use.
 fn guide(root: str, s: Settings) -> str uses Env, Fs, Proc, Alloc {
@@ -319,12 +327,12 @@ fn hints(s: Settings, root: str, why: str) -> str uses Env, Proc, Fs(read), Allo
 }
 
 // One body being written: everything the next try needs. A try that fails feeds its errors to the next.
-struct Writing { s: Settings, root: str, rel: str, path: str, name: str, header: str, was: str, context: str,
+struct Writing { s: Settings, root: str, rel: str, path: str, name: str, header: str, context: str,
                  record: bool, system: str, others: str, first: str, feedback: str, tries: i64, misses: List[Attempt], }
 
 union Next { Again(Writing), Done(Written), }
 
-// The first try at a body for name in the file at path. was is the body to put back if no try passes.
+// The first try at a body for name in the file at path. context is the file to put back if no try passes.
 fn begin(s: Settings, guide_text: str, root: str, rel: str, path: str, name: str, others: str, record: bool) -> Next uses Fs(read), Alloc {
     let text = read_file(path);
     let header = header_of(text, name);
@@ -333,7 +341,7 @@ fn begin(s: Settings, guide_text: str, root: str, rel: str, path: str, name: str
     if name == "main" {   // main has no examples to hold it, so it must only join up functions that do
         first = "\n\nmain has no tests. Keep it short: read the input, call the project's functions above, print or write the result. Never redo their work here.";
     }
-    return Next.Again(Writing { s: s, root: root, rel: rel, path: path, name: name, header: header, was: body_of(text, name),
+    return Next.Again(Writing { s: s, root: root, rel: rel, path: path, name: name, header: header,
                            context: text, record: record, system: body_system(guide_text, s.model), others: others,
                            first: first, feedback: first, tries: 0, misses: list(Attempt), });
 }
@@ -343,9 +351,10 @@ fn try_prompt(w: Writing) -> str uses Fs(read), Alloc {
     return f"{w.others}The file:\n```vow\n{window(read_file(w.path), w.name, 12000)}\n```\n\nWrite the body of `{w.name}`, whose header is:\n```vow\n{w.header}\n```{w.feedback}";
 }
 
-// Takes back a body that never passed, so the file is never left broken.
+// Takes back every try that never passed, so the file is never left broken: the whole file as it was before the
+// first try, since a try can also add helper functions or be changed by vowc fix.
 fn give_up(w: Writing, tries: i64, why: str) -> Next uses Fs, Alloc {
-    write_file(w.path, put(read_file(w.path), w.name, w.header, w.was));
+    write_file(w.path, w.context);
     return Next.Done(Written { ok: false, tries: tries, why: why, misses: w.misses, });
 }
 
@@ -366,6 +375,11 @@ fn repeats(misses: List[Attempt], body: str) -> bool
 fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
     var n = w;
     n.tries += 1;
+    if not r.ok and contains(r.text, "timed out") {   // a reasoning model can think past the limit: one missed try
+        n.misses.push(Attempt { body: "", why: r.text, });
+        n.feedback = f"{n.first}\n\nYour last reply took too long to come. Write the body straight away.";
+        return again(n);
+    }
     if not r.ok { return give_up(n, n.tries, r.text); }
     let body = body_from(r.text);
     if body == "" {
@@ -380,6 +394,11 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
     var ps = check_file(n.s, n.path);
     if has_error(ps) {
         let fixed = sh(vowc_cmd(n.s, f"fix {shell_quote(n.path)}"));
+        if header_of(read_file(n.path), n.name) != n.header {   // vowc fix widened the reviewed contract: that is the person's call
+            var need = "";
+            for p in ps { if p.code == "E0501" and need == "" { need = p.msg; } }
+            return give_up(n, n.tries, f"The body needs more than its header allows ({need}). If it should, add that to the header, then write it again.");
+        }
         ps = check_file(n.s, n.path);
     }
     if has_error(ps) {
@@ -533,7 +552,7 @@ pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
 pub fn draft_project(want: str) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc {
     let s = settings();
     let g = guide("", s);
-    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
+    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Shapes that several functions share are fixed in the plan, not left to each body: every database table's CREATE TABLE goes in a pub const beside the function that opens the database (its columns are what every query uses), and every struct and union is declared once. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
     var r = ask_model(s, system, want);
     if not r.ok { return ProjectDraft { files: list(DraftFile), rules: list(Rule), words: list(str), problems: list(str), why: r.text, }; }
     var fs = draft_files(r.text);
@@ -736,10 +755,12 @@ pub fn github(root: str) -> Hub uses Env, Fs(read), Proc, Alloc {
     return h;
 }
 
-// A project with no remote yet becomes a private GitHub repository of the same name, with its commits pushed.
-pub fn publish(root: str) -> str uses Proc, Alloc {
+// A project with no remote yet becomes a GitHub repository of the same name, public or private, with its commits pushed.
+pub fn publish(root: str, public: bool) -> str uses Proc, Alloc {
     let name = root.split("/")[root.split("/").len - 1];
-    return in_root(root, f"gh repo create {shell_quote(name)} --private --source . --push");
+    var seen = "--private";
+    if public { seen = "--public"; }
+    return in_root(root, f"gh repo create {shell_quote(name)} {seen} --source . --push");
 }
 
 // Merges the branch's PR once its checks pass, deletes the branch and goes back to the base, brought up to date.
@@ -883,6 +904,9 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
     while true {
         let e = next_event();
         if e.kind == "shutdown" { return; }
+        // a body is never this long: a model that runs on without closing it is stopped, and that try counts as missed
+        let runaway = e.kind == "model" and writing.has(e.id) and said.get(e.id).len + e.text.len > 60000;
+        if runaway { chat_stream_stop(e.id); }
         if e.kind == "call" and (e.name == "write_body" or e.name == "bench") {
             let rel = json_str(e.text, "rel", "");
             if not safe_rel(rel) { let no = reply_error(e.id, "that file is outside the project"); continue; }
@@ -893,21 +917,22 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
             match next {
                 Done(d) => { let sent = reply(e.id, written_json(d)); }
                 Again(w) => {
-                    let st = chat_stream(chat_for(w.s, w.system, try_prompt(w)));
+                    let st = chat_stream(body_chat(w.s, w.system, try_prompt(w)));
                     writing.set(st, w); caller.set(st, e.id); said.set(st, "");
                 }
             }
         } else if e.kind == "call" {
             let ran = run_call(e.id);
-        } else if e.kind == "model" and writing.has(e.id) {
+        } else if e.kind == "model" and writing.has(e.id) and not runaway {
             let so_far = f"{said.get(e.id)}{e.text}";
             said.set(e.id, so_far);
             let sent = page_send(f"{{\"writing\": {json_quote(writing.get(e.id).name)}, \"text\": {json_quote(so_far)}}}");
-        } else if e.kind == "model_end" and writing.has(e.id) {
+        } else if (e.kind == "model_end" or runaway) and writing.has(e.id) {
             let w = writing.get(e.id);
             let call = caller.get(e.id);
             var r = Reply { ok: true, text: said.get(e.id), };
-            if e.text != "" { r = Reply { ok: false, text: e.text, }; }
+            if runaway { r = Reply { ok: false, text: "The model kept writing past 60,000 characters without finishing the body, so it was stopped.", }; }
+            else if e.text != "" { r = Reply { ok: false, text: e.text, }; }
             writing.remove(e.id); caller.remove(e.id); said.remove(e.id);
             let next = after(w, r);
             match next {
@@ -915,7 +940,7 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
                 Again(x) => {
                     let m = x.misses[x.misses.len - 1];
                     let told = page_send(f"{{\"tried\": {json_quote(x.name)}, \"why\": {json_quote(m.why)}, \"body\": {json_quote(m.body)}}}");
-                    let st = chat_stream(chat_for(x.s, x.system, try_prompt(x)));
+                    let st = chat_stream(body_chat(x.s, x.system, try_prompt(x)));
                     writing.set(st, x); caller.set(st, call); said.set(st, "");
                 }
             }

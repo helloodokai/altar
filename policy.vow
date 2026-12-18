@@ -93,6 +93,12 @@ pub fn rule_words(r: Rule) -> str uses Alloc
   example rule_words(Rule { effect: "Net", scope: "\"api.stripe.com\"", file: "pay.vow", }) == "reach api.stripe.com, only in pay.vow"
   example rule_words(Rule { effect: "Net", scope: "", file: "", }) == "reach any host on the network"
   example rule_words(Rule { effect: "link", scope: "sqlite3", file: "", }) == "load the C library sqlite3"
+  example rule_words(Rule { effect: "Presence", scope: "", file: "", }) == "ask you to prove you're there (fingerprint, face or password)"
+  example rule_words(Rule { effect: "Clipboard", scope: "read", file: "", }) == "read the clipboard"
+  example rule_words(Rule { effect: "Clipboard", scope: "", file: "", }) == "read and change the clipboard"
+  example rule_words(Rule { effect: "Calendar", scope: "write", file: "", }) == "change the calendar"
+  example rule_words(Rule { effect: "Screen", scope: "\"Safari\"", file: "", }) == "see the windows of Safari"
+  example rule_words(Rule { effect: "Control", scope: "", file: "", }) == "control the mouse and keyboard in any app"
   example rule_words(Rule { effect: "Weird", scope: "", file: "", }) == "Weird"
 {
     var w = r.effect;
@@ -128,6 +134,31 @@ pub fn rule_words(r: Rule) -> str uses Alloc
     else if r.effect == "Secret" { w = "read keys from the keychain"; }
     else if r.effect == "Open" { w = "open links and files in other apps"; }
     else if r.effect == "Pick" { w = "ask you to pick files"; }
+    else if r.effect == "Presence" { w = "ask you to prove you're there (fingerprint, face or password)"; }
+    else if r.effect == "Mcp" { w = "call tools on MCP servers"; }
+    else if r.effect == "Ui" { w = "show windows"; }
+    else if r.effect == "Notify" { w = "show notifications"; }
+    else if r.effect == "Camera" { w = "use the camera"; }
+    else if r.effect == "Microphone" { w = "listen through the microphone"; }
+    else if r.effect == "Speech" { w = "speak, and turn speech into text, on this device"; }
+    else if r.effect == "Location" { w = "know where this device is"; }
+    else if r.effect == "Photos" { w = "read your photos"; }
+    else if r.effect == "Overlay" { w = "draw on top of the screen"; }
+    else if r.effect == "Schedule" { w = "schedule itself to run later"; }
+    else if r.effect == "Screen" or r.effect == "Control" {
+        var what = "the screen and every window";
+        if r.effect == "Control" { what = "the mouse and keyboard in any app"; }
+        if ps.len > 0 { what = f"the windows of {join(ps, ", ")}"; }
+        w = f"see {what}";
+        if r.effect == "Control" { w = f"control {what}"; }
+    } else if r.effect == "Clipboard" or r.effect == "Calendar" or r.effect == "Reminders" or r.effect == "Contacts" {
+        var thing = to_lower(r.effect);
+        if r.effect == "Clipboard" or r.effect == "Calendar" { thing = f"the {thing}"; }
+        var verb = "read and change";
+        if ps.len == 1 and ps[0] == "read" { verb = "read"; }
+        if ps.len == 1 and ps[0] == "write" { verb = "change"; }
+        w = f"{verb} {thing}";
+    }
     if r.file != "" { w = f"{w}, only in {r.file}"; }
     return w;
 }
