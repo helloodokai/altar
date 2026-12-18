@@ -327,12 +327,12 @@ fn hints(s: Settings, root: str, why: str) -> str uses Env, Proc, Fs(read), Allo
 }
 
 // One body being written: everything the next try needs. A try that fails feeds its errors to the next.
-struct Writing { s: Settings, root: str, rel: str, path: str, name: str, header: str, was: str, context: str,
+struct Writing { s: Settings, root: str, rel: str, path: str, name: str, header: str, context: str,
                  record: bool, system: str, others: str, first: str, feedback: str, tries: i64, misses: List[Attempt], }
 
 union Next { Again(Writing), Done(Written), }
 
-// The first try at a body for name in the file at path. was is the body to put back if no try passes.
+// The first try at a body for name in the file at path. context is the file to put back if no try passes.
 fn begin(s: Settings, guide_text: str, root: str, rel: str, path: str, name: str, others: str, record: bool) -> Next uses Fs(read), Alloc {
     let text = read_file(path);
     let header = header_of(text, name);
@@ -341,7 +341,7 @@ fn begin(s: Settings, guide_text: str, root: str, rel: str, path: str, name: str
     if name == "main" {   // main has no examples to hold it, so it must only join up functions that do
         first = "\n\nmain has no tests. Keep it short: read the input, call the project's functions above, print or write the result. Never redo their work here.";
     }
-    return Next.Again(Writing { s: s, root: root, rel: rel, path: path, name: name, header: header, was: body_of(text, name),
+    return Next.Again(Writing { s: s, root: root, rel: rel, path: path, name: name, header: header,
                            context: text, record: record, system: body_system(guide_text, s.model), others: others,
                            first: first, feedback: first, tries: 0, misses: list(Attempt), });
 }
@@ -351,9 +351,10 @@ fn try_prompt(w: Writing) -> str uses Fs(read), Alloc {
     return f"{w.others}The file:\n```vow\n{window(read_file(w.path), w.name, 12000)}\n```\n\nWrite the body of `{w.name}`, whose header is:\n```vow\n{w.header}\n```{w.feedback}";
 }
 
-// Takes back a body that never passed, so the file is never left broken.
+// Takes back every try that never passed, so the file is never left broken: the whole file as it was before the
+// first try, since a try can also add helper functions or be changed by vowc fix.
 fn give_up(w: Writing, tries: i64, why: str) -> Next uses Fs, Alloc {
-    write_file(w.path, put(read_file(w.path), w.name, w.header, w.was));
+    write_file(w.path, w.context);
     return Next.Done(Written { ok: false, tries: tries, why: why, misses: w.misses, });
 }
 
@@ -541,7 +542,7 @@ pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
 pub fn draft_project(want: str) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc {
     let s = settings();
     let g = guide("", s);
-    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
+    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Shapes that several functions share are fixed in the plan, not left to each body: every database table's CREATE TABLE goes in a pub const beside the function that opens the database (its columns are what every query uses), and every struct and union is declared once. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
     var r = ask_model(s, system, want);
     if not r.ok { return ProjectDraft { files: list(DraftFile), rules: list(Rule), words: list(str), problems: list(str), why: r.text, }; }
     var fs = draft_files(r.text);
