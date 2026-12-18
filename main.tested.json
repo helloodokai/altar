@@ -2,10 +2,10 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "94fc9a1cd4a03d2b661b4ff939960c9c0d83d648371502f0a196dc5ed9a38304",
+  "main.vow": "10596c5b07c816b1193e2e546cb0adf715a3e3362cbaf051f6d32e8fd4eeeb90",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "2c970e76cb3a0556374b474c3caeb4d2f6849e57ba185ee5b835d2e886c6a05c",
-  "update.vow": "52b9f33110e038394e37d91f5eaaeecae0c8b94fc92df0ab74cbb6fe6e9e7690",
+  "update.vow": "78228cc9ac1fe32203d4d5e46cd1c15fb8bffd00e27d68b80380bd4ca19a032f",
   "forge.vow": "96705f481408d9f79a27aeba0ae845d8958cfb1e1324f6776a56ebba528ab3c7",
   "policy.vow": "b1bbdd16d52e56d230a2ea75b8b2c836e2b389695b78cd89f179a9f65678a033",
   "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0",
@@ -81,6 +81,12 @@
    ],
    "ensures": [],
    "examples": 0
+  },
+  "repeats": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
   },
   "write_body": {
    "file": "main.vow",

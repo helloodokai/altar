@@ -348,6 +348,19 @@ fn give_up(w: Writing, tries: i64, why: str) -> Next uses Fs, Alloc {
 }
 
 // One try's reply, held to the header by vowc check and vowc test: done, or another try with the errors.
+// Whether body is one that already failed. A small local model given its errors often sends the same body back
+// word for word; on the bench it never passed after that, so trying again only costs time.
+fn repeats(misses: List[Attempt], body: str) -> bool
+  example repeats(list_of([Attempt { body: "{\n    return 1;\n}", why: "x", }]), "{\n    return 1;\n}")
+  example not repeats(list_of([Attempt { body: "{\n    return 1;\n}", why: "x", }]), "{\n    return 2;\n}")
+  example not repeats(list(Attempt), "{\n}")
+{
+    for m in misses {
+        if trim(m.body) == trim(body) { return true; }
+    }
+    return false;
+}
+
 fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
     var n = w;
     n.tries += 1;
@@ -357,6 +370,9 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
         n.misses.push(Attempt { body: r.text, why: "no body in the reply", });
         n.feedback = f"{n.first}\n\nYour last reply had no body from {{ to }}. Reply with the body in a ```vow block.";
         return again(n);
+    }
+    if repeats(n.misses, body) {
+        return give_up(n, n.tries, "The model sent back a body that already failed, so it would only keep repeating it. A stronger model, or a clearer header and examples, will get further.");
     }
     write_file(n.path, put(read_file(n.path), n.name, n.header, body));
     var ps = check_file(n.s, n.path);
