@@ -182,7 +182,8 @@ pub fn model_name(provider: str, model: str) -> str
 }
 
 // Whether `vowc test` output holds a failure that belongs to one function: one of its examples,
-// a clause of its header, or its generated inputs. Other functions' failures are not its body's fault.
+// a clause of its header, or its generated inputs. Other functions' failures are not its body's fault, nor is
+// a clause no test reached: no body can make a test reach it (often the test needs a body not written yet).
 pub fn fails_for(out: str, name: str) -> bool
   example fails_for("FAIL m.vow:4  pounds(1250) == \"x\"  (got \"y\")", "pounds")
   example fails_for("FAIL m.vow:13  fn pounds: its ensures only bound the result", "pounds")
@@ -190,9 +191,10 @@ pub fn fails_for(out: str, name: str) -> bool
   example not fails_for("FAIL m.vow:13  fn total: its ensures only bound the result", "pounds")
   example not fails_for("PASS m.vow:4  pounds(1250) == \"x\"", "pounds")
   example not fails_for("FAIL m.vow:4  topounds(1) == 2", "pounds")
+  example not fails_for("FAIL m.vow:9  fn pounds: requires #1 (n >= 0) was never reached by a test", "pounds")
 {
     for l in lines(out) {
-        if starts_with(l, "FAIL") or starts_with(l, "WARN") {
+        if (starts_with(l, "FAIL") or starts_with(l, "WARN")) and not contains(l, "was never reached by a test") {
             if contains(l, f"  {name}(") or contains(l, f"fn {name}:") or contains(l, f"  {name}: ") { return true; }
         }
     }
