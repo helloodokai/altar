@@ -349,20 +349,20 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
         var why = list(str);
         for p in ps { why.push(f"line {p.line}: {p.code} {p.msg} {p.fix}"); }
         n.misses.push(Attempt { body: body, why: join(why, "\n"), });
-        n.feedback = f"{n.first}\n\nYour last body did not compile:\n{join(why, "\n")}\nWrite it again.";
+        n.feedback = f"{n.first}\n\nYour last body:\n```vow\n{body}\n```\nIt did not compile:\n{join(why, "\n")}\nWrite it again.";
         return again(n);
     }
     let tested = sh(limited(vowc_cmd(n.s, f"test {shell_quote(n.path)}"), 20, env("OS", "") == "Windows_NT"));
     if last_status() == 124 {
-        n.misses.push(Attempt { body: body, why: tested, });
-        n.feedback = f"{n.first}\n\nYour last body compiled, but its tests never finished: it loops forever on some input. Write it again so every loop ends.";
+        n.misses.push(Attempt { body: body, why: failures(tested), });
+        n.feedback = f"{n.first}\n\nYour last body:\n```vow\n{body}\n```\nIt compiled, but its tests never finished: it loops forever on some input. Write it again so every loop ends.";
         return again(n);
     }
     let loose = contract_fault(tested, n.name);
     if loose != "" { return give_up(n, n.tries, f"The contract needs tightening, not the body: {loose}"); }   // that needs the person
     if last_status() != 0 and fails_for(tested, n.name) {
-        n.misses.push(Attempt { body: body, why: tested, });
-        n.feedback = f"{n.first}\n\nYour last body compiled but vowc test failed:\n{capped(tested, 3000)}\nWrite it again.";
+        n.misses.push(Attempt { body: body, why: failures(tested), });
+        n.feedback = f"{n.first}\n\nYour last body:\n```vow\n{body}\n```\nIt compiled but vowc test failed:\n{capped(failures(tested), 3000)}\nWrite it again.";
         return again(n);
     }
     return Next.Done(Written { ok: true, tries: n.tries, why: "", misses: n.misses, });

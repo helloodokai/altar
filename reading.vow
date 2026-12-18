@@ -220,3 +220,15 @@ pub fn model_names(provider: str, answer: str) -> List[str] uses Alloc
     out.sort();
     return out;
 }
+
+// vowc test's output without the examples that passed: what a model needs to fix a body, and nothing else.
+pub fn failures(tested: str) -> str uses Alloc
+  example failures("PASS a.vow:3  f(1) == 1\nFAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n") == "FAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n"
+  example failures("") == ""
+{
+    var out = "";
+    for l in lines(tested) {
+        if not starts_with(l, "PASS ") and trim(l) != "" { out = f"{out}{l}\n"; }
+    }
+    return out;
+}
