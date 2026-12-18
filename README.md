@@ -26,7 +26,8 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
   Beside the header: what the function may do in plain English, its promises, and how many deliberate
   changes to the body its tests would catch.
 - **Bodies**: "Write the bodies" asks the model for each function still marked `panic("not written yet")`,
-  then runs `vowc check`, `vowc fix` and `vowc test`, sending every error back. Up to four tries; a body that
+  then runs `vowc check`, `vowc fix` and `vowc test`. A failed try goes back with its body, its own failing
+  examples, and the exact signature of any library call or struct it got wrong. Up to four tries; a body that
   never passes is taken back out, so your file is never left broken.
 - **Describe**: say what a file should do in plain words (⌘K); the model drafts the headers, you keep the ones
   you want, and it writes the bodies.
