@@ -169,14 +169,15 @@ pub fn clause_from(reply: str) -> str
     return "";
 }
 
-// The name Vow's model calls take: anthropic:NAME, openai:NAME or ollama:NAME.
+// The name Vow's model calls take: anthropic:NAME, openai:NAME, ollama:NAME or ollama-cloud:NAME.
 pub fn model_name(provider: str, model: str) -> str
   example model_name("anthropic", "claude-opus-5-5") == "anthropic:claude-opus-5-5"
   example model_name("ollama", "qwen3-coder") == "ollama:qwen3-coder"
   example model_name("openai", "gpt-5") == "openai:gpt-5"
+  example model_name("ollama-cloud", "gpt-oss:120b") == "ollama-cloud:gpt-oss:120b"
   example model_name("other", "x") == "anthropic:x"
 {
-    if provider == "ollama" or provider == "openai" { return f"{provider}:{model}"; }
+    if provider == "ollama" or provider == "openai" or provider == "ollama-cloud" { return f"{provider}:{model}"; }
     return f"anthropic:{model}";
 }
 
