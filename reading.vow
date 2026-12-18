@@ -192,13 +192,25 @@ pub fn fails_for(out: str, name: str) -> bool
   example not fails_for("PASS m.vow:4  pounds(1250) == \"x\"", "pounds")
   example not fails_for("FAIL m.vow:4  topounds(1) == 2", "pounds")
   example not fails_for("FAIL m.vow:9  fn pounds: requires #1 (n >= 0) was never reached by a test", "pounds")
+  example fails_for("FAIL m.vow:30  \"lists them\": check pounds(db) == 2", "pounds")
+  example fails_for("FAIL m.vow:30  \"none\": check not pounds(db)", "pounds")
+  example not fails_for("FAIL m.vow:30  \"lists them\": check topounds(db)", "pounds")
 {
     for l in lines(out) {
         if (starts_with(l, "FAIL") or starts_with(l, "WARN")) and not contains(l, "was never reached by a test") {
-            if contains(l, f"  {name}(") or contains(l, f"fn {name}:") or contains(l, f"  {name}: ") { return true; }
+            if contains(l, f"  {name}(") or contains(l, f"fn {name}:") or contains(l, f"  {name}: ") or checks(l, name) { return true; }
         }
     }
     return false;
+}
+
+// Whether a failed scenario step checks name directly: `check name(` or `check not name(`.
+fn checks(l: str, name: str) -> bool
+  example checks("FAIL a.vow:9  \"t\": check f(db) == 1", "f")
+  example checks("FAIL a.vow:9  \"t\": check not f(db)", "f")
+  example not checks("FAIL a.vow:9  \"t\": check g(f(db))", "f")
+{
+    return contains(l, f": check {name}(") or contains(l, f": check not {name}(");
 }
 
 // The model names in a provider's list of models: "data.N.id" from Anthropic and OpenAI, "models.N.name" from
@@ -231,12 +243,15 @@ pub fn failures_of(tested: str, name: str) -> str uses Alloc
   example failures_of("panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  g(1) == 2  (trapped)\nFAIL a.vow:4  f(2) == 3  (got 2)\n      == list_of([1])\n", "f") == "FAIL a.vow:4  f(2) == 3  (got 2)\n"
   example failures_of("panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  f(1) == 2  (trapped)\n", "f") == "panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  f(1) == 2  (trapped)\n"
   example failures_of("", "f") == ""
+  example failures_of("PASS a.vow:3  f(1) == 1\nno such column: app\nFAIL a.vow:20  \"lists\": check f(db)\n", "f") == "no such column: app\nFAIL a.vow:20  \"lists\": check f(db)\n"
 {
     var out = "";
     var panic = "";
     for l in lines(tested) {
         if starts_with(l, "panic:") or starts_with(l, "stopped:") { panic = f"{l}\n"; continue; }
-        if starts_with(l, "FAIL ") and contains(l, f"  {name}(") { out = f"{out}{panic}{l}\n"; }
+        if not starts_with(l, "PASS") and not starts_with(l, "FAIL") and not starts_with(l, "WARN") and not contains(l, " examples passed")
+           and not starts_with(l, "{") and not starts_with(l, " ") and l.len > 0 { panic = f"{l}\n"; continue; }   // what the program printed before failing: a database error, say
+        if starts_with(l, "FAIL ") and (contains(l, f"  {name}(") or checks(l, name)) { out = f"{out}{panic}{l}\n"; }
         if contains(l, " examples passed") { out = f"{out}{l}\n"; }
         panic = "";
     }

@@ -4,8 +4,8 @@
  "files": {
   "main.vow": "ea59549b0451ab51f74e550f0dea347a25803f582a4baeb2e40674683cfb8f61",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
-  "reading.vow": "6f7234f746fb2fa41b9ce33cae52c8aa4fa97f240ef94ccb5d42e5b607add6d4",
-  "update.vow": "8029fd2a252aabb077c303cbf3082df08618d684bb1dbda3db3ac06123a432ff",
+  "reading.vow": "42c522d61e9ca15cd87c5c97079e4e87a6b8744f67a1e49d5283f2f5547f8adf",
+  "update.vow": "091da5dece216b76a85c6b77b9f1a74177eb0fc3e4edcfd7ff38ca6224a6e400",
   "forge.vow": "96705f481408d9f79a27aeba0ae845d8958cfb1e1324f6776a56ebba528ab3c7",
   "policy.vow": "1f6b2e3adcd46cbe1e5d3b4d24549a6660cf509fbc87fb6c0d8c07fe03aae4f4",
   "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0",
@@ -272,7 +272,13 @@
    "file": "reading.vow",
    "requires": [],
    "ensures": [],
-   "examples": 7
+   "examples": 10
+  },
+  "checks": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
   },
   "model_names": {
    "file": "reading.vow",
@@ -284,7 +290,7 @@
    "file": "reading.vow",
    "requires": [],
    "ensures": [],
-   "examples": 4
+   "examples": 5
   },
   "called_wrong": {
    "file": "reading.vow",
