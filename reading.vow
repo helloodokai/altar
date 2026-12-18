@@ -221,14 +221,21 @@ pub fn model_names(provider: str, answer: str) -> List[str] uses Alloc
     return out;
 }
 
-// vowc test's output without the examples that passed: what a model needs to fix a body, and nothing else.
-pub fn failures(tested: str) -> str uses Alloc
-  example failures("PASS a.vow:3  f(1) == 1\nFAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n") == "FAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n"
-  example failures("") == ""
+// What vowc test said about name: its failed examples (with the panic that stopped one), and the count. Other
+// functions' failures and the passing examples are noise to a model fixing this one.
+pub fn failures_of(tested: str, name: str) -> str uses Alloc
+  example failures_of("PASS a.vow:3  f(1) == 1\nFAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n", "f") == "FAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n"
+  example failures_of("panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  g(1) == 2  (trapped)\nFAIL a.vow:4  f(2) == 3  (got 2)\n      == list_of([1])\n", "f") == "FAIL a.vow:4  f(2) == 3  (got 2)\n"
+  example failures_of("panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  f(1) == 2  (trapped)\n", "f") == "panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  f(1) == 2  (trapped)\n"
+  example failures_of("", "f") == ""
 {
     var out = "";
+    var panic = "";
     for l in lines(tested) {
-        if not starts_with(l, "PASS ") and trim(l) != "" { out = f"{out}{l}\n"; }
+        if starts_with(l, "panic:") or starts_with(l, "stopped:") { panic = f"{l}\n"; continue; }
+        if starts_with(l, "FAIL ") and contains(l, f"  {name}(") { out = f"{out}{panic}{l}\n"; }
+        if contains(l, " examples passed") { out = f"{out}{l}\n"; }
+        panic = "";
     }
     return out;
 }
