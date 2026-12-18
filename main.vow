@@ -251,6 +251,14 @@ fn chat_for(s: Settings, system: str, prompt: str) -> str uses Alloc {
     return chat_add(c, "user", prompt);
 }
 
+// A body try for the model the settings name. Ollama Cloud's models think for minutes before a short body
+// (GLM: 29s against under 1s for a three-line function), and vowc check and test catch what thinking would.
+fn body_chat(s: Settings, system: str, prompt: str) -> str uses Alloc {
+    let c = chat_for(s, system, prompt);
+    if s.provider == "ollama-cloud" { return chat_think(c, false); }
+    return c;
+}
+
 // The Vow guide for the model: the project's own AGENTS.md, else the one this vowc writes into new
 // projects (made once in a folder beside the settings), so it always matches the compiler in use.
 fn guide(root: str, s: Settings) -> str uses Env, Fs, Proc, Alloc {
@@ -898,7 +906,7 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
             match next {
                 Done(d) => { let sent = reply(e.id, written_json(d)); }
                 Again(w) => {
-                    let st = chat_stream(chat_for(w.s, w.system, try_prompt(w)));
+                    let st = chat_stream(body_chat(w.s, w.system, try_prompt(w)));
                     writing.set(st, w); caller.set(st, e.id); said.set(st, "");
                 }
             }
@@ -921,7 +929,7 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
                 Again(x) => {
                     let m = x.misses[x.misses.len - 1];
                     let told = page_send(f"{{\"tried\": {json_quote(x.name)}, \"why\": {json_quote(m.why)}, \"body\": {json_quote(m.body)}}}");
-                    let st = chat_stream(chat_for(x.s, x.system, try_prompt(x)));
+                    let st = chat_stream(body_chat(x.s, x.system, try_prompt(x)));
                     writing.set(st, x); caller.set(st, call); said.set(st, "");
                 }
             }
