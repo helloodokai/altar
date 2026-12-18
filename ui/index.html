@@ -844,7 +844,7 @@ function renderGit() {
   const green = h && h.checks.length && h.checks.every(c => ["success", "skipped", "neutral"].includes(c.state));
   const signIn = `<div class="small">Sign in to GitHub with <code>gh auth login</code> to use it from here.</div>`;
   const github = !h ? `<div class="small">Asking GitHub…</div>`
-    : !h.remote ? (h.gh ? `<div class="small">Not on GitHub yet.</div><div class="row" style="margin-top:8px"><button class="btn" id="publish">Publish as a private repository</button></div>` : signIn)
+    : !h.remote ? (h.gh ? `<div class="small">Not on GitHub yet.</div><div class="row" style="margin-top:8px"><button class="btn" id="publish">Publish as a private repository</button><button class="btn" id="publishpub">Publish publicly</button></div>` : signIn)
     : onBase ? `<div class="small">Start a branch to open a pull request.</div>`
     : h.pr_url ? `<div class="small"><span class="link" id="pr">${esc(h.pr_title)}</span></div>${h.checks.map(c => `<div class="check"><span>${esc(c.name)}</span><span class="st ${esc(c.state)}">${esc(c.state.replace("_", " "))}</span></div>`).join("")}
        ${h.comments.map(c => `<div class="comment"><div class="who">${esc(c.who)}${c.fn_name ? ` on <span data-j="${esc(c.fn_name)}">${esc(c.fn_name)}</span>` : ""}</div>${esc(c.body)}</div>`).join("")}
@@ -862,7 +862,8 @@ function renderGit() {
   if ($("mkbranch")) $("mkbranch").onclick = async () => { const n = $("bname").value.trim(); if (!/^[\w./-]+$/.test(n) || n.startsWith("-")) { say("Use letters, digits, - _ / and . in a branch name."); return; } say(await vow.new_branch(root, n)); await refreshGit(); refreshHub(); };
   if ($("commit")) $("commit").onclick = (e) => gitAct(e.target, () => vow.commit(root, $("cmsg").value));
   if ($("mkpr")) $("mkpr").onclick = (e) => gitAct(e.target, () => vow.open_pr(root, $("ptitle").value));
-  if ($("publish")) $("publish").onclick = (e) => gitAct(e.target, () => vow.publish(root));
+  if ($("publish")) $("publish").onclick = (e) => gitAct(e.target, () => vow.publish(root, false));
+  if ($("publishpub")) $("publishpub").onclick = (e) => gitAct(e.target, () => vow.publish(root, true));
   if ($("merge")) $("merge").onclick = (e) => gitAct(e.target, async () => { const r = await vow.merge_pr(root); await loadFile(); return r; });
   if ($("pr")) $("pr").onclick = () => vow.open_link(h.pr_url);
   for (const el of box.querySelectorAll("[data-j]")) el.onclick = () => { sel = el.dataset.j; renderList(); renderMain(); renderSide(); };

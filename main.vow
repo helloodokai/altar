@@ -533,7 +533,7 @@ pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
 pub fn draft_project(want: str) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc {
     let s = settings();
     let g = guide("", s);
-    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
+    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
     var r = ask_model(s, system, want);
     if not r.ok { return ProjectDraft { files: list(DraftFile), rules: list(Rule), words: list(str), problems: list(str), why: r.text, }; }
     var fs = draft_files(r.text);
@@ -736,10 +736,12 @@ pub fn github(root: str) -> Hub uses Env, Fs(read), Proc, Alloc {
     return h;
 }
 
-// A project with no remote yet becomes a private GitHub repository of the same name, with its commits pushed.
-pub fn publish(root: str) -> str uses Proc, Alloc {
+// A project with no remote yet becomes a GitHub repository of the same name, public or private, with its commits pushed.
+pub fn publish(root: str, public: bool) -> str uses Proc, Alloc {
     let name = root.split("/")[root.split("/").len - 1];
-    return in_root(root, f"gh repo create {shell_quote(name)} --private --source . --push");
+    var seen = "--private";
+    if public { seen = "--public"; }
+    return in_root(root, f"gh repo create {shell_quote(name)} {seen} --source . --push");
 }
 
 // Merges the branch's PR once its checks pass, deletes the branch and goes back to the base, brought up to date.
@@ -883,6 +885,9 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
     while true {
         let e = next_event();
         if e.kind == "shutdown" { return; }
+        // a body is never this long: a model that runs on without closing it is stopped, and that try counts as missed
+        let runaway = e.kind == "model" and writing.has(e.id) and said.get(e.id).len + e.text.len > 60000;
+        if runaway { chat_stream_stop(e.id); }
         if e.kind == "call" and (e.name == "write_body" or e.name == "bench") {
             let rel = json_str(e.text, "rel", "");
             if not safe_rel(rel) { let no = reply_error(e.id, "that file is outside the project"); continue; }
@@ -899,15 +904,16 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
             }
         } else if e.kind == "call" {
             let ran = run_call(e.id);
-        } else if e.kind == "model" and writing.has(e.id) {
+        } else if e.kind == "model" and writing.has(e.id) and not runaway {
             let so_far = f"{said.get(e.id)}{e.text}";
             said.set(e.id, so_far);
             let sent = page_send(f"{{\"writing\": {json_quote(writing.get(e.id).name)}, \"text\": {json_quote(so_far)}}}");
-        } else if e.kind == "model_end" and writing.has(e.id) {
+        } else if (e.kind == "model_end" or runaway) and writing.has(e.id) {
             let w = writing.get(e.id);
             let call = caller.get(e.id);
             var r = Reply { ok: true, text: said.get(e.id), };
-            if e.text != "" { r = Reply { ok: false, text: e.text, }; }
+            if runaway { r = Reply { ok: false, text: "The model kept writing past 60,000 characters without finishing the body, so it was stopped.", }; }
+            else if e.text != "" { r = Reply { ok: false, text: e.text, }; }
             writing.remove(e.id); caller.remove(e.id); said.remove(e.id);
             let next = after(w, r);
             match next {

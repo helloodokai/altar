@@ -40,7 +40,7 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
   the attempts that failed, in `~/.altar-corpus.jsonl`, to train smaller models on Vow.
 - **Git and GitHub**: start a branch, commit (the message is written from what changed in power), push and
   open a pull request whose body is `vowc review --base`. Checks and review comments come back into the app,
-  each comment on the function it's about. Publish a project that isn't on GitHub yet as a private repository,
+  each comment on the function it's about. Publish a project that isn't on GitHub yet as a private or public repository,
   and merge a pull request once its checks pass.
 - **Writing in the background**: the model's reply streams into the page as it writes, and failed tries show
   their full errors and the body that was tried. The rest of the app stays usable meanwhile.
