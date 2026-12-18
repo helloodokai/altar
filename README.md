@@ -44,7 +44,7 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
   and merge a pull request once its checks pass.
 - **Writing in the background**: the model's reply streams into the page as it writes, and failed tries show
   their full errors and the body that was tried. The rest of the app stays usable meanwhile.
-- **Models**: Anthropic, OpenAI, or Ollama on your own computer. Keys go in the system keychain.
+- **Models**: Anthropic, OpenAI, Ollama on your own computer, or Ollama Cloud. Keys go in the system keychain.
 
 ## Safety
 
