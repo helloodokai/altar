@@ -220,3 +220,96 @@ pub fn model_names(provider: str, answer: str) -> List[str] uses Alloc
     out.sort();
     return out;
 }
+
+// What vowc test said about name: its failed examples (with the panic that stopped one), and the count. Other
+// functions' failures and the passing examples are noise to a model fixing this one.
+pub fn failures_of(tested: str, name: str) -> str uses Alloc
+  example failures_of("PASS a.vow:3  f(1) == 1\nFAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n", "f") == "FAIL a.vow:4  f(2) == 3  (got 2)\n1 of 2 examples passed\n"
+  example failures_of("panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  g(1) == 2  (trapped)\nFAIL a.vow:4  f(2) == 3  (got 2)\n      == list_of([1])\n", "f") == "FAIL a.vow:4  f(2) == 3  (got 2)\n"
+  example failures_of("panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  f(1) == 2  (trapped)\n", "f") == "panic: index 0 out of bounds (a.vow:9)\nFAIL a.vow:9  f(1) == 2  (trapped)\n"
+  example failures_of("", "f") == ""
+{
+    var out = "";
+    var panic = "";
+    for l in lines(tested) {
+        if starts_with(l, "panic:") or starts_with(l, "stopped:") { panic = f"{l}\n"; continue; }
+        if starts_with(l, "FAIL ") and contains(l, f"  {name}(") { out = f"{out}{panic}{l}\n"; }
+        if contains(l, " examples passed") { out = f"{out}{l}\n"; }
+        panic = "";
+    }
+    return out;
+}
+
+// The names after each `marker` in vowc's errors, once each: what the errors are about.
+fn names_after(why: str, marker: str, stop: str) -> List[str] uses Alloc {
+    var out = list(str);
+    for l in lines(why) {
+        let at = find(l, marker);
+        if at < 0 { continue; }
+        let rest = l[at + marker.len..l.len];
+        let end = find(rest, stop);
+        if end <= 0 { continue; }
+        let name = rest[0..end];
+        var seen = false;
+        for o in out { if o == name { seen = true; } }
+        if not seen { out.push(name); }
+    }
+    return out;
+}
+
+// Library or project functions an error says were called with the wrong arguments.
+pub fn called_wrong(why: str) -> List[str] uses Alloc
+  example called_wrong("line 3: E0203 ask_json takes 3 argument(s), not 1 \nline 4: E0202 json_bool expects str here, not f64 ").len == 2
+  example called_wrong("line 3: E0203 ask_json takes 3 argument(s), not 1 \nline 9: E0203 ask_json takes 3 argument(s), not 2 ")[0] == "ask_json"
+  example called_wrong("line 1: E0001 unexpected character").len == 0
+{
+    var out = names_after(why, " E0203 ", " takes ");
+    for n in names_after(why, " E0202 ", " expects ") {
+        var seen = false;
+        for o in out { if o == n { seen = true; } }
+        if not seen { out.push(n); }
+    }
+    return out;
+}
+
+// Structs an error says were used with fields they don't have.
+pub fn structs_misused(why: str) -> List[str] uses Alloc
+  example structs_misused("line 3: E0205 struct Count has no field 'count' \nline 5: E0205 struct literal Group is missing field(s): n ").len == 2
+  example structs_misused("line 3: E0205 struct Count has no field 'count' ")[0] == "Count"
+{
+    var out = names_after(why, "E0205 struct literal ", " is missing");
+    for n in names_after(why, "E0205 struct ", " has no field") {
+        var seen = false;
+        for o in out { if o == n { seen = true; } }
+        if not seen { out.push(n); }
+    }
+    return out;
+}
+
+// The declaration of struct or union `name` in text, from its first line to its closing brace; "" if it isn't there.
+pub fn decl_of(text: str, name: str) -> str uses Alloc
+  example decl_of("fn f() {\n}\npub struct Count {\n    n: i64,\n}\n", "Count") == "pub struct Count {\n    n: i64,\n}"
+  example decl_of("struct Pair { a: i64, b: i64, }\n", "Pair") == "struct Pair { a: i64, b: i64, }"
+  example decl_of("struct Pair { a: i64, }\n", "Count") == ""
+{
+    var out = "";
+    var depth = 0;
+    var inside = false;
+    for l in lines(text) {
+        let t = trim(l);
+        if not inside {
+            for kind in list_of(["struct ", "pub struct ", "union ", "pub union "]) {
+                let head = f"{kind}{name}";
+                if starts_with(t, f"{head} ") or t == head { inside = true; }
+            }
+            if not inside { continue; }
+        }
+        out = f"{out}{l}\n";
+        for i in 0..l.len {
+            if l[i] == 123u8 { depth += 1; }
+            if l[i] == 125u8 { depth -= 1; }
+        }
+        if depth <= 0 and contains(l, "}") { return trim(out); }
+    }
+    return trim(out);
+}
