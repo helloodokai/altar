@@ -297,6 +297,25 @@ fn others_of(root: str, rel: str) -> str uses Fs(read), Alloc {
     return f"The pub functions in the project's other files, which this file can call (through its imports):\n```vow\n{capped(out, 3000)}```\n\n";
 }
 
+// The exact signatures and declarations a failed try got wrong: the library's from vowc doc, the project's structs
+// from its files. A model that guessed at them once needs to see them, not guess again.
+fn hints(s: Settings, root: str, why: str) -> str uses Env, Proc, Fs(read), Alloc {
+    var out = "";
+    for name in called_wrong(why) {
+        for l in lines(sh(vowc_cmd(s, f"doc {shell_quote(name)}"))) {
+            if starts_with(l, f"{name}(") { out = f"{out}{trim(l)}\n"; }
+        }
+    }
+    for name in structs_misused(why) {
+        for f in files(root) {
+            let d = decl_of(read_file(path_of(root, f)), name);
+            if d != "" { out = f"{out}{d}\n"; break; }
+        }
+    }
+    if out == "" { return ""; }
+    return f"\nThe exact signatures and types it got wrong:\n```\n{capped(out, 2000)}```";
+}
+
 // One body being written: everything the next try needs. A try that fails feeds its errors to the next.
 struct Writing { s: Settings, root: str, rel: str, path: str, name: str, header: str, was: str, context: str,
                  record: bool, system: str, others: str, first: str, feedback: str, tries: i64, misses: List[Attempt], }
@@ -349,7 +368,7 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
         var why = list(str);
         for p in ps { why.push(f"line {p.line}: {p.code} {p.msg} {p.fix}"); }
         n.misses.push(Attempt { body: body, why: join(why, "\n"), });
-        n.feedback = f"{n.first}\n\nYour last body:\n```vow\n{body}\n```\nIt did not compile:\n{join(why, "\n")}\nWrite it again.";
+        n.feedback = f"{n.first}\n\nYour last body:\n```vow\n{body}\n```\nIt did not compile:\n{join(why, "\n")}{hints(n.s, n.root, join(why, "\n"))}\nWrite it again.";
         return again(n);
     }
     let tested = sh(limited(vowc_cmd(n.s, f"test {shell_quote(n.path)}"), 20, env("OS", "") == "Windows_NT"));
