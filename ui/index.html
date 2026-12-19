@@ -383,8 +383,9 @@ function welcome() {
 
 /* ---- a new project: describe it, review the plan, then the bodies get written ---- */
 let plan = null, planning = false, pName = "", pParent = "", pWant = "";
-function newProject() {
+async function newProject() {
   if (!pParent && S.root) pParent = S.root.replace(/[\\/][^\\/]+[\\/]?$/, "");
+  if (!pParent) pParent = await vow.default_parent();
   $("crumb").textContent = ""; $("write").hidden = true; $("branch").hidden = true; $("modes").hidden = true;
   const where = () => pParent ? `in ${esc(pParent.split(/[\\/]/).filter(Boolean).pop() || pParent)}/<b>${esc(pName || "…")}</b>` : "Choose a folder";
   $("stage").innerHTML = `<div class="newp">
@@ -441,7 +442,7 @@ async function writeProject() {
   const order = [...files.filter(f => f !== "main.vow"), ...files.filter(f => f === "main.vow")];
   for (const pass of [1, 2]) for (const f of order) {
     file = f; sel = null; strengths = {}; renderCrumb(); await loadFile();
-    if (fns.some(x => x.unwritten && (pass === 1 || !/^The contract/.test(failed[x.name] || "")))) await writeBodies(pass === 2);
+    if (fns.some(x => x.unwritten && (pass === 1 || !/^The contract/.test(failed[x.name] || ""))) && await writeBodies(pass === 2)) return;   // stuck: the project doesn't compile
   }
   let left = 0;
   for (const f of files) left += (await vow.functions(root, f)).filter(x => x.unwritten).length;
@@ -647,14 +648,18 @@ async function writeBodies(retry) {
   const todo = fns.filter(f => f.unwritten && !(retry && /^The contract/.test(failed[f.name] || ""))).map(f => f.name);
   const b = $("write"); b.classList.add("busy");
   let done = 0, passed = 0;
+  let stuck = false;
   for (const name of todo) {
     b.textContent = `Writing ${done + 1} of ${todo.length}…`; progress(done, todo.length);
     if (await writeOne(name)) passed++;
     done++;
+    if (/in other files of the program/.test(failed[name] || "")) { stuck = true; break; }   // no body can pass until those are fixed
   }
   progress(0, 0); b.classList.remove("busy"); b.textContent = "Write the bodies";
-  say(`${passed} of ${todo.length} written and passing.`);
+  if (stuck) say(`Stopped: the project has errors outside these bodies, so none of them can pass yet. ${(failed[todo[done - 1]] || "").split("\n")[0]}`);
+  else say(`${passed} of ${todo.length} written and passing.`);
   strengths = {}; renderSide(); refreshGit();
+  return stuck;
 }
 
 /* ---- describe ---- */
@@ -944,7 +949,7 @@ $("chk").onclick = () => latest ? installUpdate() : checkUpdate(false);
 
 function paintModel() { $("model").textContent = S.model; }
 $("model").onclick = openSettings;
-$("write").onclick = () => writeBodies(false);
+$("write").onclick = () => writeProject();   // every file's unwritten bodies, main last
 
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }
