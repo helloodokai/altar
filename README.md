@@ -52,6 +52,7 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
 - **Find your way**: search the project (⌘⇧F), ⌘-click a name to go to it, and see what each function calls and
   what calls it.
 - **Undo agent work**: Altar keeps the project's Vow files before every model run; put any of them back.
+- **The page**: give an app a window (a React and TypeScript page in `ui/`), edit its files with a live `vowc check` that includes TypeScript's types, or say what it should do and the model writes it against the app's pub functions. Needs vowc 0.57 or later, and npm for the page's packages.
 - **Models**: Anthropic, OpenAI, Ollama on your own computer, or Ollama Cloud. Keys go in the system keychain.
 
 ## Safety

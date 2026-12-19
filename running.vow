@@ -243,3 +243,22 @@ pub fn checkpoint_id(id: str) -> bool
     for c in id { if not ((c >= 48u8 and c <= 57u8) or c == 45u8 or c == 95u8) { return false; } }
     return true;
 }
+
+// Whether a path the page sends is a source file of the app's page: under ui/, relative, no "..", a kind the
+// page is made of, and not what vowc writes (ui/dist, ui/vow.d.ts) or npm keeps (node_modules).
+pub fn page_rel(rel: str) -> bool
+  example page_rel("ui/src/App.tsx")
+  example page_rel("ui/index.html")
+  example page_rel("ui/src/app.css")
+  example not page_rel("ui/vow.d.ts")
+  example not page_rel("ui/dist/main.js")
+  example not page_rel("ui/node_modules/react/index.js")
+  example not page_rel("ui/../x.tsx")
+  example not page_rel("main.vow")
+  example not page_rel("ui/src/a\\b.tsx")
+{
+    if not starts_with(rel, "ui/") or contains(rel, "..") or contains(rel, "\\") or contains(rel, ":") { return false; }
+    if starts_with(rel, "ui/dist/") or contains(rel, "node_modules") or rel == "ui/vow.d.ts" { return false; }
+    for e in [".tsx", ".ts", ".jsx", ".js", ".css", ".html"] { if ends_with(rel, e) { return true; } }
+    return false;
+}

@@ -2,16 +2,16 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "46f4bdd70d77e3b5b6d551baa0541b071f0b66b6736da03c8056e13196273f4d",
+  "main.vow": "374e2e79880e7c906133d725d52ca9eecdbabacc8ab28b76fece8b8b17254165",
   "parts.vow": "3819e2b43e68047c5db13a8e19c5a03a810fb996aa97a7e90d1ab904f36c6e89",
-  "reading.vow": "f8fe2d8443c64bf53890ead9d0eae440899b6f0855d34dcfba236840e1c5fdab",
-  "update.vow": "bee23a163688e3c7ed5c8f7f6f7c27e35fd3d5d06f7a9cd4838cb5c196059bb9",
+  "reading.vow": "45937d023e0675df626374087054cda8e7f43c2e1de5dc8fe482e9f93994a243",
+  "update.vow": "7a237514c9e1c9ab1df8f83f3fed62837cb6e2856766107dcb90c2bdffe624fe",
   "forge.vow": "96705f481408d9f79a27aeba0ae845d8958cfb1e1324f6776a56ebba528ab3c7",
   "policy.vow": "1f6b2e3adcd46cbe1e5d3b4d24549a6660cf509fbc87fb6c0d8c07fe03aae4f4",
   "project.vow": "264b070871264bc7e997933e3bac0f6f5611ceda14a432cb36b2425ed4b27a21",
   "review.vow": "a4f948e30d72e9a0637e558e0e3c6d1e0acacb21080e8a5021706b6cdb1006be",
   "vocab.vow": "fb7c87d0c61712b5055f4b7eccfb5dd6dabbcb0e872fbbd2087e0ce841e709dd",
-  "running.vow": "1eefa3500424defa32d54c1b0ec125c6c49fdb2210267ab01f9df65539807880"
+  "running.vow": "b96d03fa1377035f8f1abf8ec90c020483cb9051a59b49138d5ade3dbff8ba3e"
  },
  "fns": {
   "with_tools": {
@@ -61,6 +61,30 @@
    "examples": 0
   },
   "vocabulary": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "check_page": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "save_page": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "write_page": {
    "file": "main.vow",
    "requires": [
     [0, 0, 0]
@@ -757,6 +781,12 @@
    "requires": [],
    "ensures": [],
    "examples": 3
+  },
+  "page_rel": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 9
   }
  }
 }
