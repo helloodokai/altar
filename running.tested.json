@@ -1,0 +1,93 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "running.vow": "1eefa3500424defa32d54c1b0ec125c6c49fdb2210267ab01f9df65539807880"
+ },
+ "fns": {
+  "crash_of": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "last_index": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "first_url": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "test_marks": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "nodes_of": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "effects_of": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "calls_in": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "word_start": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "word_char": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "keyword": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "has_word": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "hits_in": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "holds": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "checkpoint_id": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  }
+ }
+}

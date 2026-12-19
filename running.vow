@@ -1,0 +1,245 @@
+// Reading what a project does when it runs and how it hangs together: a crash in the app's output, the
+// examples vowc test passed or failed, what each function calls and touches, and where a word is used.
+// All pure, so the examples pin it down.
+
+import "parts";
+
+// Where the running app stopped: the file and line of the panic and its message; file is "" if it did not.
+pub struct Crash { file: str, line: i64, msg: str, }
+
+// The last panic in the app's output.
+pub fn crash_of(log: str) -> Crash uses Alloc
+  example crash_of("hi\npanic: too big (pt.vow:4)\n").msg == "too big"
+  example crash_of("hi\npanic: too big (pt.vow:4)\n").line == 4
+  example crash_of("panic: index 3 out of bounds for length 3 (lib/a.vow:12)").file == "lib/a.vow"
+  example crash_of("all fine\n").file == ""
+  example crash_of("panic: no place here").file == ""
+{
+    var c = Crash { file: "", line: 0, msg: "", };
+    for l in lines(log) {
+        let t = trim(l);
+        if not starts_with(t, "panic: ") or not ends_with(t, ")") { continue; }
+        let open = last_index(t, " (");
+        if open < 0 { continue; }
+        let place = t[open + 2..t.len - 1];
+        let colon = last_index(place, ":");
+        if colon < 0 or not is_i64(place[colon + 1..place.len]) { continue; }
+        c = Crash { file: place[0..colon], line: parse_i64(place[colon + 1..place.len], 0), msg: t[7..open], };
+    }
+    return c;
+}
+
+// The last place `needle` starts in t, -1 if nowhere.
+fn last_index(t: str, needle: str) -> i64
+  example last_index("a (b) (c)", " (") == 5
+  example last_index("abc", "x") == -1
+{
+    var i = t.len - needle.len;
+    while i >= 0 {
+        if t[i..i + needle.len] == needle { return i; }
+        i -= 1;
+    }
+    return -1;
+}
+
+// The first web address the app printed, so it can be opened; "" if none.
+pub fn first_url(log: str) -> str uses Alloc
+  example first_url("started on http://127.0.0.1:8123 ok") == "http://127.0.0.1:8123"
+  example first_url("listening at https://localhost:9000/\n") == "https://localhost:9000/"
+  example first_url("nothing") == ""
+{
+    var at = find(log, "http://");
+    let s = find(log, "https://");
+    if at < 0 or (s >= 0 and s < at) { at = s; }
+    if at < 0 { return ""; }
+    var end = at;
+    while end < log.len and log[end] != 32u8 and log[end] != 10u8 and log[end] != 13u8 and log[end] != 34u8 { end += 1; }
+    return log[at..end];
+}
+
+// One line of vowc test: which function it is about, whether it passed, its line and what it says.
+pub struct Mark { name: str, ok: bool, line: i64, text: str, }
+
+// The results vowc test gave for one file (its full path), each put with the function whose header holds it.
+pub fn test_marks(out: str, file: str, text: str) -> List[Mark] uses Alloc
+  example test_marks("PASS /p/a.vow:2  one() == 1\nFAIL /p/a.vow:3  one() == 2  (got 1)\nPASS /p/b.vow:1  x\n", "/p/a.vow", "fn one() -> i64\n  example one() == 1\n  example one() == 2\n{\n    return 1;\n}\n").len == 2
+  example test_marks("FAIL /p/a.vow:3  one() == 2  (got 1)\n", "/p/a.vow", "fn one() -> i64\n  example one() == 1\n  example one() == 2\n{\n}\n")[0].name == "one"
+  example not test_marks("FAIL /p/a.vow:3  one() == 2  (got 1)\n", "/p/a.vow", "fn one() -> i64\n  example one() == 1\n  example one() == 2\n{\n}\n")[0].ok
+  example test_marks("FAIL /p/a.vow:3  one() == 2  (got 1)\n", "/p/a.vow", "fn one() -> i64\n  example one() == 1\n  example one() == 2\n{\n}\n")[0].text == "one() == 2  (got 1)"
+  example test_marks("PASS /p/sub/a.vow:1  x\n", "/p/a.vow", "fn x()\n{\n}\n").len == 0
+  example test_marks("PASS sub/a.vow:1  x\n", "/p/sub/a.vow", "fn x()\n{\n}\n").len == 1
+{
+    var out_marks = list(Mark);
+    for l in lines(out) {
+        var ok = true;
+        if starts_with(l, "FAIL ") { ok = false; } else if not starts_with(l, "PASS ") { continue; }
+        let rest = l[5..l.len];
+        let gap = find(rest, "  ");
+        if gap < 0 { continue; }
+        let place = rest[0..gap];
+        let colon = last_index(place, ":");
+        if colon < 0 { continue; }
+        let path = place[0..colon];
+        if path != file and not ends_with(file, f"/{path}") { continue; }
+        let line = parse_i64(place[colon + 1..place.len], 0);
+        out_marks.push(Mark { name: fn_at_line(text, line), ok: ok, line: line, text: trim(rest[gap..rest.len]), });
+    }
+    return out_marks;
+}
+
+// One function of the project: where it is, the effects its header names, and the names it calls.
+pub struct Node { file: str, name: str, line: i64, effects: str, calls: List[str], }
+
+// Every function in one file as a node of the project's map.
+pub fn nodes_of(file: str, text: str) -> List[Node] uses Alloc
+  example nodes_of("a.vow", "// A.\npub fn a(x: i64) -> i64 uses Db, Alloc\n{\n    return b(x) + c(1);\n}\n")[0].effects == "Db, Alloc"
+  example nodes_of("a.vow", "// A.\npub fn a(x: i64) -> i64 uses Db, Alloc\n{\n    return b(x) + c(1);\n}\n")[0].calls.len == 2
+  example nodes_of("a.vow", "// A.\npub fn a(x: i64) -> i64 uses Db, Alloc\n{\n    return b(x) + c(1);\n}\n")[0].line == 2
+  example nodes_of("a.vow", "fn m() uses Model, Alloc timeout 600 {\n}\n")[0].effects == "Model, Alloc"
+  example nodes_of("a.vow", "fn p() -> i64\n{\n    return 1;\n}\n")[0].effects == ""
+{
+    var out = list(Node);
+    let ls = lines(text);
+    for p in parts(text) {
+        var fn_line = p.first;
+        while fn_line < p.open and fn_name(ls[fn_line]) == "" { fn_line += 1; }
+        out.push(Node { file: file, name: p.name, line: fn_line + 1, effects: effects_of(ls[fn_line]),
+                        calls: calls_in(join_lines(ls, p.open, p.last + 1)), });
+    }
+    return out;
+}
+
+// The effects a fn line names after uses, without its timeout or retries.
+fn effects_of(fn_line: str) -> str uses Alloc
+  example effects_of("fn a() -> i64 uses Db(read), Alloc {") == "Db(read), Alloc"
+  example effects_of("pub fn m() uses Net timeout 10 retries 2 {") == "Net"
+  example effects_of("fn p() -> i64") == ""
+{
+    let at = find(fn_line, " uses ");
+    if at < 0 { return ""; }
+    var e = fn_line[at + 6..fn_line.len];
+    for stop in [" timeout ", " retries ", " {"] {
+        let s = find(e, stop);
+        if s >= 0 { e = e[0..s]; }
+    }
+    return trim(e);
+}
+
+// The names a body calls, each once, in the order they first appear; keywords left out.
+pub fn calls_in(body: str) -> List[str] uses Alloc
+  example calls_in("{\n    if ok(x) { return f(g(1)); }\n    f(2);\n}").len == 3
+  example calls_in("{\n    s.trim();\n    while (x) { }\n}").len == 0
+  example calls_in("{ let t = \"a(b)\"; }").len == 0
+  example calls_in("{ println(f\"{avg(xs)} and {{x}}\"); }").len == 2
+{
+    var out = list(str);
+    var i = 0;
+    var quoted = false;
+    var held = 0;   // inside an f-string's {...}, which is code again
+    while i < body.len {
+        let c = body[i];
+        if held == 0 and c == 34u8 and (i == 0 or body[i - 1] != 92u8) { quoted = not quoted; i += 1; continue; }
+        if quoted and c == 123u8 {
+            if i + 1 < body.len and body[i + 1] == 123u8 { i += 2; continue; }
+            quoted = false; held = 1; i += 1; continue;
+        }
+        if held > 0 and c == 123u8 { held += 1; }
+        if held > 0 and c == 125u8 {
+            held -= 1;
+            if held == 0 { quoted = true; }
+            i += 1; continue;
+        }
+        if quoted or not word_start(body, i) { i += 1; continue; }
+        var j = i;
+        while j < body.len and word_char(body[j]) { j += 1; }
+        let w = body[i..j];
+        let dotted = i > 0 and body[i - 1] == 46u8;
+        if j < body.len and body[j] == 40u8 and not dotted and not keyword(w) and not has_word(out, w) { out.push(w); }
+        i = j;
+    }
+    return out;
+}
+
+fn word_start(t: str, i: i64) -> bool
+  example word_start("ab", 0)
+  example not word_start("ab", 1)
+  example not word_start("9a", 0)
+{
+    let c = t[i];
+    let letter = (c >= 97u8 and c <= 122u8) or (c >= 65u8 and c <= 90u8) or c == 95u8;
+    return letter and (i == 0 or not word_char(t[i - 1]));
+}
+
+fn word_char(c: u8) -> bool
+  example word_char(95u8)
+  example not word_char(40u8)
+{
+    return (c >= 97u8 and c <= 122u8) or (c >= 65u8 and c <= 90u8) or (c >= 48u8 and c <= 57u8) or c == 95u8;
+}
+
+fn keyword(w: str) -> bool
+  example keyword("while")
+  example not keyword("total")
+{
+    for k in ["if", "while", "for", "match", "return", "and", "or", "not", "fn", "panic", "list", "map", "list_of", "make"] {
+        if w == k { return true; }
+    }
+    return false;
+}
+
+fn has_word(ws: List[str], w: str) -> bool
+  example has_word(list_of(["a"]), "a")
+{
+    for x in ws { if x == w { return true; } }
+    return false;
+}
+
+// One line of a file that holds what was searched for, and the function it is in ("" if none).
+pub struct Hit { file: str, line: i64, text: str, fn_name: str, }
+
+// The lines of a file that hold the needle, as a whole word when whole is true; at most 50.
+pub fn hits_in(file: str, text: str, needle: str, whole: bool) -> List[Hit] uses Alloc
+  example hits_in("a.vow", "let x = total(1);\nlet totals = 2;\n", "total", true).len == 1
+  example hits_in("a.vow", "let x = total(1);\nlet totals = 2;\n", "total", false).len == 2
+  example hits_in("a.vow", "a\nb total\n", "total", true)[0].line == 2
+  example hits_in("a.vow", "fn a() {\n    total();\n}\n", "total", true)[0].fn_name == "a"
+  example hits_in("a.vow", "x", "", false).len == 0
+{
+    var out = list(Hit);
+    if needle == "" { return out; }
+    var n = 0;
+    for l in lines(text) {
+        n += 1;
+        if out.len < 50 and holds(l, needle, whole) { out.push(Hit { file: file, line: n, text: trim(l), fn_name: fn_at_line(text, n), }); }
+    }
+    return out;
+}
+
+fn holds(l: str, needle: str, whole: bool) -> bool
+  example holds("a total(", "total", true)
+  example not holds("totals", "total", true)
+  example holds("totals", "total", false)
+{
+    var from = 0;
+    while from <= l.len - needle.len {
+        let at = find(l[from..l.len], needle);
+        if at < 0 { return false; }
+        let s = from + at;
+        let e = s + needle.len;
+        if not whole { return true; }
+        if (s == 0 or not word_char(l[s - 1])) and (e >= l.len or not word_char(l[e])) { return true; }
+        from = s + 1;
+    }
+    return false;
+}
+
+// A checkpoint's id as checkpoint() makes it, such as "2026-12-19_21-33-13": nothing that could leave its folder.
+pub fn checkpoint_id(id: str) -> bool
+  example checkpoint_id("2026-12-19_21-33-13")
+  example not checkpoint_id("../x")
+  example not checkpoint_id("")
+{
+    if id.len == 0 { return false; }
+    for c in id { if not ((c >= 48u8 and c <= 57u8) or c == 45u8 or c == 95u8) { return false; } }
+    return true;
+}

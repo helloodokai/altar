@@ -44,6 +44,14 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
   and merge a pull request once its checks pass.
 - **Writing in the background**: the model's reply streams into the page as it writes, and failed tries show
   their full errors and the body that was tried. The rest of the app stays usable meanwhile.
+- **Run**: builds the app and starts it (a desktop window when it has a `ui/` folder), shows what it prints and
+  opens the address a server prints. When it crashes, Altar opens the function at the line it stopped on and the
+  model can fix it, adding an example that repeats the crash. Saving restarts it.
+- **Tests**: each function's examples pass or fail next to its name and under the editor; click one to go to it.
+- **Map**: where the program reaches outside itself (database, network, models, files) and the path from main to each.
+- **Find your way**: search the project (⌘⇧F), ⌘-click a name to go to it, and see what each function calls and
+  what calls it.
+- **Undo agent work**: Altar keeps the project's Vow files before every model run; put any of them back.
 - **Models**: Anthropic, OpenAI, Ollama on your own computer, or Ollama Cloud. Keys go in the system keychain.
 
 ## Safety
@@ -91,6 +99,7 @@ model, install [Ollama](https://ollama.com) and pull one, for example `ollama pu
 - `policy.vow`: reads and writes `vow.policy`, in plain words. All pure.
 - `forge.vow`: drafting headers, taking functions out, the training record. All pure.
 - `review.vow`: what changed in a file, function by function, and line diffs. All pure.
+- `running.vow`: reads a crash out of what the app printed, vowc test results, the project's map and search hits. All pure.
 - `update.vow`: Altar's version and how to compare it with a release. All pure.
 - `main.vow`: the functions the page calls (settings, files, the model, git and GitHub).
 - `ui/index.html`: the window.
