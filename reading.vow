@@ -376,3 +376,62 @@ pub fn decl_of(text: str, name: str) -> str uses Alloc
     }
     return trim(out);
 }
+
+// What is inside the reply's first fenced block, or the whole reply when it has none.
+fn fenced(reply: str) -> str uses Alloc
+  example fenced("Sure:\n```vow\nlet x = 1;\n```\nok") == "let x = 1;\n"
+  example fenced("let x = 1;") == "let x = 1;"
+{
+    let fence = find(reply, "```");
+    if fence < 0 { return reply; }
+    let nl = find(reply[fence..reply.len], "\n");
+    if nl < 0 { return ""; }
+    let inner = reply[fence + nl + 1..reply.len];
+    let end = find(inner, "```");
+    if end < 0 { return inner; }
+    return inner[0..end];
+}
+
+// The text the model offers to type at the cursor: what it wrote, less the part of the current line it
+// repeated, at most four lines, "" when it adds nothing.
+pub fn next_lines(reply: str, line: str, after: str) -> str uses Alloc
+  example next_lines("```vow\n    var t = 0;\n```", "", "") == "    var t = 0;"
+  example next_lines("    var t = 0;\n    while i < n {\n        i += 1;", "    var t = ", "\n    while i < n {\n    }") == "0;"
+  example next_lines("    var t = 0;\n    for x in xs {", "    var t", "") == " = 0;\n    for x in xs {"
+  example next_lines("a\nb\nc\nd\ne\nf", "", "") == "a\nb\nc\nd"
+  example next_lines("    var t =0;", "    var t = ", "") == "0;"
+  example next_lines("```\n\n```", "x", "") == ""
+{
+    var t = fenced(reply);
+    while starts_with(t, "\n") { t = t[1..t.len]; }
+    while t.len > 0 and (t[t.len - 1] == 10u8 or t[t.len - 1] == 32u8) { t = t[0..t.len - 1]; }
+    var k = 0;
+    while k < line.len and line[k] == 32u8 { k += 1; }
+    let head = line[k..line.len];   // the line as typed, less its indent, so a trailing space counts
+    if trim(head) != "" {
+        var cut = head;
+        if find(t, cut) < 0 { cut = trim(head); }   // the model may leave out the space just typed
+        let at = find(t, cut);
+        let nl = find(t, "\n");
+        if at >= 0 and (nl < 0 or at < nl) { t = t[at + cut.len..t.len]; }
+    }
+    var ls = lines(t);
+    var next = "";   // the first line after the cursor: where the model starts repeating what is already there
+    for l in lines(after) { if next == "" and trim(l) != "" { next = trim(l); } }
+    var keep = 0;
+    while keep < ls.len and keep < 4 and not (keep > 0 and next != "" and trim(ls[keep]) == next) { keep += 1; }
+    t = join_lines(ls, 0, keep);
+    if trim(t) == "" { return ""; }
+    return t;
+}
+
+// The whole function the model sends back (doc comment, header and body), "" if it sent something else.
+pub fn fn_from(reply: str) -> str uses Alloc
+  example fn_from("Fixed:\n```vow\n// One.\nfn one() -> i64\n{\n    return 1;\n}\n```") == "// One.\nfn one() -> i64\n{\n    return 1;\n}"
+  example fn_from("```vow\n{\n    return 1;\n}\n```") == ""
+  example fn_from("no") == ""
+{
+    let t = trim(fenced(reply));
+    if find(t, "fn ") < 0 or not ends_with(t, "}") { return ""; }
+    return t;
+}

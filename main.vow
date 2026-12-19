@@ -356,6 +356,37 @@ pub fn complete(root: str, rel: str, header: str) -> str uses Env, Fs(read), Mod
     return clause_from(r.text);
 }
 
+// What the model would type next at the cursor in a function body: a few lines, "" when it has nothing.
+// before and after are the function's text either side of the cursor.
+pub fn suggest_code(root: str, rel: str, before: str, after: str) -> str uses Env, Fs(read), Model, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let was = think_briefly(s);
+    let system = "You complete Vow code as a person types it, like an editor's suggestion. Reply with only the text that goes at the cursor: the rest of the current line and at most three more lines, in one ```vow block. Keep to what the header promises, call only functions that exist, and stop at a natural break. If nothing fits, reply with an empty block.";
+    let text = capped(try_read_file(path_of(root, rel), ""), 6000);
+    let r = ask_model(s, system, f"{others_of(root, rel)}The file:\n```vow\n{text}\n```\n\nThe function being written, with <CURSOR> where the person is typing:\n```vow\n{before}<CURSOR>{after}\n```");
+    let back = model_set("extra", was);
+    if not r.ok { return ""; }
+    let ls = lines(before);
+    var line = "";
+    if ls.len > 0 and not ends_with(before, "\n") { line = ls[ls.len - 1]; }
+    return next_lines(r.text, line, after);
+}
+
+// The function as the model would fix it so that vowc's problems go away, checked; nothing is saved.
+// text is "" when the model sent back no function.
+pub fn model_fix(root: str, rel: str, name: str, whole: str, problems: str) -> Draft uses Env, Fs, Proc, Model, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let system = f"You fix Vow functions that vowc rejects. Change as little as you can, keep the doc comment and what the header promises unless a problem is in the header itself, and call only functions that exist. Reply with the whole fixed function, doc comment, header and body, in one ```vow block.\n\nThe Vow guide:\n{guide(root, s)}";
+    let r = ask_model(s, system, f"{others_of(root, rel)}The function:\n```vow\n{whole}\n```\n\nWhat vowc says about it:\n{problems}");
+    let fixed = fn_from(r.text);
+    if not r.ok or fixed == "" { return Draft { problems: list(Problem), text: "", }; }
+    return check_draft(root, rel, name, fixed);
+}
+
 // Models trained on Vow (named vow-...) know it already, so they are not sent the guide.
 fn body_system(guide_text: str, model: str) -> str uses Alloc {
     if starts_with(model, "vow-") {

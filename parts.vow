@@ -113,7 +113,7 @@ fn find_part(text: str, name: str) -> Part
     return Part { name: "", first: -1, open: -1, last: -1, };
 }
 
-fn join_lines(ls: List[str], from: i64, to: i64) -> str
+pub fn join_lines(ls: List[str], from: i64, to: i64) -> str
   example join_lines(lines("a\nb\nc"), 0, 2) == "a\nb"
   example join_lines(lines("a\nb"), 1, 1) == ""
 {
