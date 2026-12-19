@@ -344,7 +344,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-coder", "ollama-cloud": "gpt-oss:120b" };
-let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", sugg = "", git = null, hub = null, live = {};
+let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", ghost = null, git = null, hub = null, live = {};
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
 let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
 const DESCRIBE = "@describe", POLICY = "@policy";
@@ -561,14 +561,14 @@ function renderMain() {
   const f = current();
   const key = f ? f.name : "";
   const text = key in edits ? edits[key] : f ? `${f.header}\n${f.body}` : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1\n{\n    panic(\"not written yet\");\n}";
-  sugg = ""; bad = []; checked = null;
+  ghost = null; bad = []; checked = null;
   const ts = f && tries[f.name];
   const solo = !(f && (busy === f.name || ts));
   $("main").innerHTML = `<div class="fnpage${solo ? " solo" : ""}"><div class="contract">
     <div class="file"><span>${esc(file)}${f ? " · line " + f.line : " · new function"}</span>
       <span class="hint"><kbd>⌘S</kbd> save &nbsp; <kbd>Tab</kbd> take suggestion</span></div>
     <div class="ed frame"><pre id="hl"></pre><textarea id="ta" spellcheck="false" aria-label="Function"></textarea></div>
-    <div class="tabhint" id="tabhint">Tab adds the suggested clause.</div>
+    <div class="tabhint" id="tabhint"></div>
     ${f && f.unwritten && busy !== f.name ? `<div class="small" style="margin-top:10px">Not written yet. Write the body yourself, or let the model write it: vowc checks and tests either.</div>` : ""}
     <div class="problems" id="probs"></div>
     ${f ? `<div class="acts">
@@ -594,12 +594,12 @@ function renderMain() {
   const ta = $("ta");
   ta.value = text; paint(); liveCheck();
   ta.oninput = () => {
-    edits[key] = ta.value; sugg = ""; paint(); $("tabhint").classList.remove("on"); offer();
+    edits[key] = ta.value; ghost = null; paint(); $("tabhint").classList.remove("on"); offer();
     clearTimeout(renderMain.c); renderMain.c = setTimeout(liveCheck, 450);
     clearTimeout(renderMain.t); renderMain.t = setTimeout(suggest, 1100);
   };
   ta.onblur = () => setTimeout(closePop, 150);
-  ta.onclick = closePop;
+  ta.onclick = () => { closePop(); if (ghost) { ghost = null; paint(); $("tabhint").classList.remove("on"); } };
   ta.onkeydown = (e) => {
     if (pop && ["ArrowDown", "ArrowUp", "Tab", "Enter", "Escape"].includes(e.key)) {
       e.preventDefault();
@@ -608,17 +608,36 @@ function renderMain() {
       else take(pop.list[pop.at]);
       return;
     }
-    if (e.key === "Tab" && sugg) { e.preventDefault(); const at = headerEnd(ta.value); ta.value = ta.value.slice(0, at).replace(/\s*$/, "") + "\n" + sugg + "\n" + ta.value.slice(at).replace(/^\s*\n/, ""); edits[key] = ta.value; sugg = ""; paint(); $("tabhint").classList.remove("on"); liveCheck(); }
+    if (e.key === "Tab" && ghost) { e.preventDefault(); takeGhost(); return; }
+    if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {   // a new line keeps the indent, one level more after {
+      e.preventDefault();
+      const line = ta.value.slice(ta.value.lastIndexOf("\n", ta.selectionStart - 1) + 1, ta.selectionStart);
+      const indent = line.match(/^\s*/)[0] + (/\{\s*$/.test(line) ? "    " : "");
+      document.execCommand("insertText", false, "\n" + indent);
+      return;
+    }
+    if (ghost && !["Shift", "Meta", "Control", "Alt"].includes(e.key)) { ghost = null; paint(); $("tabhint").classList.remove("on"); }
     else if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "  "); }
   };
 }
 
 function paint() {
-  const ta = $("ta"), at = headerEnd(ta.value);
-  const head = hl(ta.value.slice(0, at).replace(/\s*$/, "")).split("\n"), rest = ta.value.slice(at).replace(/^\s*\n/, "");
-  const ls = [...head, ...(sugg ? [`<span class="sugg">${esc(sugg)}</span>`] : []), ...(rest ? hl(rest).split("\n") : [])];
-  const shift = sugg ? 1 : 0;
-  $("hl").innerHTML = ls.map((l, i) => bad.includes(i + 1 - (i >= head.length ? shift : 0)) && !(sugg && i === head.length) ? `<span class="bad">${l}</span>` : l).join("\n") + "\n";
+  const ta = $("ta"), v = ta.value, ls = hl(v).split("\n");
+  let r = -1, extra = 0;
+  if (ghost) {
+    const g = ghost.text.split("\n").map(x => `<span class="sugg">${esc(x)}</span>`);
+    r = v.slice(0, ghost.at).split("\n").length - 1; ls[r] += g[0]; ls.splice(r + 1, 0, ...g.slice(1)); extra = g.length - 1;
+  }
+  $("hl").innerHTML = ls.map((l, i) => {
+    const n = i <= r ? i + 1 : i > r + extra ? i + 1 - extra : 0;   // the editor's line number; 0 on a suggested line
+    return n && bad.includes(n) ? `<span class="bad">${l}</span>` : l;
+  }).join("\n") + "\n";
+}
+
+// Types the model's suggestion in, so ⌘Z takes it back out.
+function takeGhost() {
+  const ta = $("ta"), g = ghost; ghost = null; $("tabhint").classList.remove("on");
+  ta.focus(); ta.setSelectionRange(g.at, g.at); document.execCommand("insertText", false, g.text);
 }
 
 // The words that fit what is being typed: methods after a dot, effects in a uses clause, else the rest.
@@ -685,9 +704,11 @@ function showProblems(ps) {
   const fixes = ps.filter(p => p.fix).length;
   $("probs").innerHTML = !ps.length ? `<div class="clean">vowc check passes</div>`
     : ps.map(p => `<div class="prob ${p.code.startsWith("W") ? "warn" : ""}" ${p.line ? `data-line="${p.line}"` : ""}>${p.line ? `line ${p.line} · ` : ""}${esc(p.code)} ${esc(p.msg)}${p.fix ? `<span class="fx">fix: ${esc(p.fix)}</span>` : ""}</div>`).join("")
-      + (fixes ? `<button class="btn" id="applyfix">Apply vowc's ${fixes === 1 ? "fix" : fixes + " fixes"}</button>` : "");
+      + (fixes ? `<button class="btn" id="applyfix">Apply vowc's ${fixes === 1 ? "fix" : fixes + " fixes"}</button>` : "")
+      + (ps.some(p => p.code.startsWith("E") && !p.fix) ? ` <button class="btn" id="modelfix">Ask the model to fix it</button>` : "");
   for (const el of $("probs").querySelectorAll("[data-line]")) el.onclick = () => toLine(+el.dataset.line);
   if ($("applyfix")) $("applyfix").onclick = applyFixes;
+  if ($("modelfix")) $("modelfix").onclick = () => modelFix(ps);
 }
 
 function toLine(n) {
@@ -695,6 +716,19 @@ function toLine(n) {
   const ls = ta.value.split("\n"); let at = 0;
   for (let i = 0; i < n - 1 && i < ls.length; i++) at += ls[i].length + 1;
   ta.focus(); ta.setSelectionRange(at, at + (ls[n - 1] || "").length);
+}
+
+// The model rewrites the function against vowc's problems; its answer goes in the editor unsaved and is checked.
+async function modelFix(ps) {
+  const ta = $("ta"), btn = $("modelfix"); if (!ta) return;
+  const name = sel || "", before = ta.value;
+  btn.disabled = true; btn.textContent = "The model is fixing it…";
+  const d = await vow.model_fix(root, file, name, before, ps.map(p => `${p.line ? `line ${p.line}: ` : ""}${p.code} ${p.msg}`).join("\n")).catch(() => null);
+  if (!$("ta") || (sel || "") !== name || $("ta").value !== before) return;
+  if (!d || !d.text) { btn.disabled = false; btn.textContent = "Ask the model to fix it"; say("The model sent back no function. Try again, or fix it by hand."); return; }
+  ta.focus(); ta.select(); document.execCommand("insertText", false, d.text);
+  checked = d; bad = d.problems.filter(p => p.code.startsWith("E") && p.line > 0).map(p => p.line); paint(); showProblems(d.problems);
+  say(d.problems.some(p => p.code.startsWith("E")) ? "The model's try is in the editor; vowc still finds problems." : "The model's fix is in the editor and vowc check passes. ⌘S saves it, ⌘Z undoes it.");
 }
 
 async function applyFixes() {
@@ -706,12 +740,23 @@ async function applyFixes() {
   say("vowc's fixes applied. ⌘S to save.");
 }
 
+// After a pause, the model offers what comes next: a clause while the header is being written, else the
+// next lines of the body when the cursor is at the end of a line.
 async function suggest() {
-  const ta = $("ta"); if (!ta) return;
-  const at = headerEnd(ta.value); if (ta.selectionStart > at) return;   // the model suggests header clauses
-  const before = ta.value;
-  const line = await vow.complete(root, file, before.slice(0, at)).catch(() => "");
-  if (line && $("ta") && $("ta").value === before) { sugg = line; paint(); $("tabhint").classList.add("on"); }
+  const ta = $("ta"); if (!ta || pop || ta.selectionStart !== ta.selectionEnd) return;
+  const v = ta.value, c = ta.selectionStart, end = headerEnd(v);
+  let g = null;
+  if (c <= end) {
+    const line = await vow.complete(root, file, v.slice(0, end)).catch(() => "");
+    if (line) g = { at: v.slice(0, end).replace(/\s*$/, "").length, text: "\n" + line, hint: "Tab adds the suggested clause." };
+  } else {
+    const eol = v.indexOf("\n", c);
+    if (v.slice(c, eol < 0 ? v.length : eol).trim()) return;
+    const text = await vow.suggest_code(root, file, v.slice(0, c), v.slice(c)).catch(() => "");
+    if (text) g = { at: c, text, hint: "Tab takes the model's suggestion; keep typing to ignore it." };
+  }
+  if (!g || !$("ta") || $("ta").value !== v || $("ta").selectionStart !== c) return;
+  ghost = g; paint(); $("tabhint").textContent = g.hint; $("tabhint").classList.add("on");
 }
 
 async function save() {
