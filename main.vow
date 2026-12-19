@@ -252,15 +252,15 @@ pub fn run_start(root: str) -> RunView uses Env, Fs, Proc, Alloc {
     let log = f"{dir}/log.txt";
     let main_path = path_of(root, "main.vow");
     var exe = f"{dir}/app";
-    var built = "";
+    var built = npm_install(root);
     if is_dir(f"{root}/ui") and not on_windows() and file_exists("/usr/bin/open") {
-        built = sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow --app -o {shell_quote(f"{dir}/App.app")}")}");
+        built = built + sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow --app -o {shell_quote(f"{dir}/App.app")}")}");
         exe = f"{dir}/App.app/Contents/MacOS/App";
         for f in dir_items(f"{dir}/App.app/Contents/MacOS") { if not ends_with(f, ".dSYM") { exe = f"{dir}/App.app/Contents/MacOS/{f}"; } }
     } else if is_dir(f"{root}/ui") {
-        built = sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow --app -o {shell_quote(exe)}")}");
+        built = built + sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow --app -o {shell_quote(exe)}")}");
     } else {
-        built = sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow -o {shell_quote(exe)}")}");
+        built = built + sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow -o {shell_quote(exe)}")}");
     }
     if on_windows() and not ends_with(exe, ".exe") { exe = f"{exe}.exe"; }
     if not file_exists(exe) or not file_exists(main_path) {
@@ -307,6 +307,129 @@ pub fn run_stop(root: str) -> bool uses Env, Fs, Proc, Alloc {
     if on_windows() { let out = run(f"taskkill /PID {pid} /T /F"); } else { let code = run_status(f"kill {pid} 2>/dev/null"); }
     write_file(f"{dir}/pid", "");
     return true;
+}
+
+// ---- the page: the app's ui/ folder --------------------------------------------------------
+
+// The page's source files (ui/), as the project's own paths; none when the app has no page.
+pub fn page_files(root: str) -> List[str] uses Fs(read), Alloc {
+    var out = list(str);
+    var todo = list_of(["ui"]);
+    var i = 0;
+    while i < todo.len and i < 50 {
+        let dir = todo[i];
+        i += 1;
+        for f in dir_items(f"{root}/{dir}") {
+            let rel = f"{dir}/{f}";
+            if is_dir(f"{root}/{rel}") { if not skip_dir(f) { todo.push(rel); } }
+            else if page_rel(rel) { out.push(rel); }
+        }
+    }
+    return out;
+}
+
+// A page file's text; "" for a path that is not one, or a file that is not there.
+pub fn read_page(root: str, rel: str) -> str uses Fs(read), Alloc {
+    if not page_rel(rel) { return ""; }
+    return try_read_file(f"{root}/{rel}", "");
+}
+
+// A copy of the project with one page file as it is in the editor, sharing the project's node_modules, so
+// vowc can check it (and tsc type it) without the file being saved.
+fn page_shadow(root: str, rel: str, text: str) -> str uses Env, Fs, Proc, Alloc {
+    let dir = f"{settings_path()}-pages/{text_hash(root)}";
+    let made = make_dir(dir);
+    for f in files(root) {
+        if folder_of(f) != "" { let sub = make_dir(f"{dir}/{folder_of(f)}"); }
+        write_file(path_of(dir, f), read_file(path_of(root, f)));
+    }
+    if file_exists(policy_path(root)) { write_file(policy_path(dir), read_file(policy_path(root))); }
+    else { let gone = remove_file(policy_path(dir)); }
+    for f in list_of(["ui/package.json", "ui/tsconfig.json"]) {
+        if file_exists(f"{root}/{f}") { let m = make_dir(f"{dir}/ui"); write_file(f"{dir}/{f}", read_file(f"{root}/{f}")); }
+    }
+    for f in page_files(root) {
+        let m = make_dir(f"{dir}/{folder_of(f)}");
+        write_file(f"{dir}/{f}", read_file(f"{root}/{f}"));
+    }
+    let m = make_dir(f"{dir}/{folder_of(rel)}");
+    write_file(f"{dir}/{rel}", text);
+    if is_dir(f"{root}/ui/node_modules") and not is_dir(f"{dir}/ui/node_modules") {
+        if on_windows() { let o = run(f"mklink /J \"{dir}\\ui\\node_modules\" \"{root}\\ui\\node_modules\""); }
+        else { let o = run(f"ln -s {shell_quote(f"{root}/ui/node_modules")} {shell_quote(f"{dir}/ui/node_modules")}"); }
+    }
+    return dir;
+}
+
+// What vowc (and tsc) say about a page file as it is in the editor: its own problems by line, others by file.
+pub fn check_page(root: str, rel: str, text: str) -> List[Problem] uses Env, Fs, Proc, Alloc
+  requires page_rel(rel)
+{
+    let s = settings();
+    let dir = page_shadow(root, rel, text);
+    return draft_problems(sh(f"cd {shell_quote(dir)} && {vowc_cmd(s, "check main.vow")}"), rel, 0, 1000000);
+}
+
+// Saves a page file and checks the project with it.
+pub fn save_page(root: str, rel: str, text: str) -> Saved uses Env, Fs, Proc, Alloc
+  requires page_rel(rel)
+{
+    let s = settings();
+    let m = make_dir(f"{root}/{folder_of(rel)}");
+    write_file(f"{root}/{rel}", text);
+    let ps = draft_problems(sh(f"cd {shell_quote(root)} && {vowc_cmd(s, "check main.vow")}"), rel, 0, 1000000);
+    var ok = true;
+    for p in ps { if starts_with(p.code, "E") { ok = false; } }
+    return Saved { ok: ok, problems: ps, };
+}
+
+// The model writes a page file from what the person wants, against the app's pub functions as vowc types
+// them for the page (ui/vow.d.ts); its answer is checked as it would be saved, and nothing is written.
+pub fn write_page(root: str, rel: str, want: str, text: str) -> Draft uses Env, Fs, Proc, Model, Alloc
+  requires page_rel(rel)
+{
+    let s = settings();
+    let dir = page_shadow(root, rel, text);
+    let first = sh(f"cd {shell_quote(dir)} && {vowc_cmd(s, "check main.vow")}");
+    let types = try_read_file(f"{dir}/ui/vow.d.ts", "");
+    var others = "";
+    for f in page_files(root) {
+        if f != rel and (ends_with(f, ".tsx") or ends_with(f, ".ts") or ends_with(f, ".css")) {
+            others = f"{others}{f}:\n```\n{capped(read_file(f"{root}/{f}"), 4000)}\n```\n\n";
+        }
+    }
+    let system = "You write the page of a desktop app in React and TypeScript. The app's logic is Vow code; the page reaches it only through the global `vow` object declared in vow.d.ts, and every call returns a Promise. Use only what vow.d.ts declares, with the types it gives; never fetch or reach anything else. Keep the page plain, calm and usable: readable type, generous spacing, clear states for loading, empty and errors. The window follows the system's light or dark mode: use the system colours (Canvas, CanvasText, AccentColor, GrayText) or currentColor, never fixed text or background colours. Reply with the whole file, ready to save, in one fenced block.";
+    let r = ask_model(s, system, f"vow.d.ts (the app's functions, typed for the page):\n```ts\n{types}\n```\n\n{others}The file to write, {rel}, as it is now:\n```\n{text}\n```\n\nWhat the person wants:\n{want}");
+    let page = fenced(r.text);
+    if not r.ok or trim(page) == "" { return Draft { problems: list(Problem), text: "", }; }
+    let out = f"{trim(page)}\n";
+    let d2 = page_shadow(root, rel, out);
+    return Draft { problems: draft_problems(sh(f"cd {shell_quote(d2)} && {vowc_cmd(s, "check main.vow")}"), rel, 0, 1000000), text: out, };
+}
+
+// Gives an app without a page one: the React and TypeScript starter vowc makes, with an empty App for the
+// model or the person to fill. Then npm installs its packages when npm is there. False if it has a ui/ already.
+pub fn add_page(root: str) -> bool uses Env, Fs, Proc, Alloc {
+    if is_dir(f"{root}/ui") { return false; }
+    let s = settings();
+    let tmp = f"{settings_path()}-starter";
+    let made = make_dir(tmp);
+    if not file_exists(f"{tmp}/app/ui/package.json") { let out = sh(f"cd {shell_quote(tmp)} && {vowc_cmd(s, "new app --app --react")}"); }
+    if not file_exists(f"{tmp}/app/ui/package.json") { return false; }
+    let m = make_dir(f"{root}/ui/src");
+    for f in list_of(["ui/index.html", "ui/package.json", "ui/tsconfig.json", "ui/.gitignore", "ui/src/main.tsx"]) {
+        write_file(f"{root}/{f}", replace(read_file(f"{tmp}/app/{f}"), "app-ui", "page"));
+    }
+    write_file(f"{root}/ui/src/App.tsx", "// The page. It reaches the app only through `vow`: the pub functions of main.vow, typed in ui/vow.d.ts.\n\nexport function App() {\n  return (\n    <main>\n      <h1>Hello</h1>\n    </main>\n  );\n}\n");
+    let i = npm_install(root);
+    return true;
+}
+
+// Installs the page's packages (React, esbuild, TypeScript) into ui/node_modules when they aren't there and npm
+// is; what npm printed, "" when there was nothing to do.
+fn npm_install(root: str) -> str uses Env, Fs, Proc, Alloc {
+    if not file_exists(f"{root}/ui/package.json") or is_dir(f"{root}/ui/node_modules") { return ""; }
+    return sh(f"cd {shell_quote(f"{root}/ui")} && npm install --no-fund --no-audit 2>&1");
 }
 
 // ---- tests, the map and search ---------------------------------------------------------

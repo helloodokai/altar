@@ -378,7 +378,7 @@ pub fn decl_of(text: str, name: str) -> str uses Alloc
 }
 
 // What is inside the reply's first fenced block, or the whole reply when it has none.
-fn fenced(reply: str) -> str uses Alloc
+pub fn fenced(reply: str) -> str uses Alloc
   example fenced("Sure:\n```vow\nlet x = 1;\n```\nok") == "let x = 1;\n"
   example fenced("let x = 1;") == "let x = 1;"
 {

@@ -360,8 +360,10 @@ const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-c
 let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", ghost = null, git = null, hub = null, live = {};
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
 let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
-const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history";
-const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY].includes(sel);
+const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page";
+const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE].includes(sel);
+const isPage = (f) => f.startsWith("ui/");
+let pages = [], wantPage = "";   // the app's page files (ui/); what the person asked the page to do
 let marks = {}, nodes = [], run = null, hits = [], finding = "", whole = true, undoing = "";   // test results per function; the project's map; the running app
 const kind = (f) => busy === f.name ? "busy" : failed[f.name] ? "bad" : f.unwritten ? "" : "done";
 
@@ -379,7 +381,8 @@ function say(text) { const s = $("say"); s.textContent = text; s.classList.add("
 
 /* ---- highlighting ---- */
 const KW = /^(pub|fn|uses|requires|ensures|example|return|let|var|if|else|for|while|in|and|or|not|match|struct|union|const|import|as|old|result|true|false)$/;
-function hl(src) {
+const JSKW = /^(import|export|from|function|return|const|let|var|if|else|for|while|of|in|new|async|await|type|interface|true|false|null|undefined|class|extends|default|try|catch|throw|typeof|as)$/;
+function hl(src, kw = KW) {
   let out = "", i = 0;
   while (i < src.length) {
     const r = src.slice(i);
@@ -389,7 +392,7 @@ function hl(src) {
     else if ((m = r.match(/^\d[\d_]*(\.\d+)?(i32|i64|u8|u32|u64|f32|f64)?/))) out += `<span class="n">${esc(m[0])}</span>`;
     else if ((m = r.match(/^[A-Za-z_]\w*/))) {
       const w = m[0];
-      if (KW.test(w)) out += `<span class="k">${w}</span>`;
+      if (kw.test(w)) out += `<span class="k">${w}</span>`;
       else if (/^[A-Z]/.test(w) || /^(i32|i64|u8|u32|u64|f32|f64|str|bool|ptr)$/.test(w)) out += `<span class="t">${w}</span>`;
       else out += esc(w);
     } else { m = [r[0]]; out += esc(r[0]); }
@@ -491,6 +494,7 @@ function layout() {
         <button class="add" id="mapb"><span>⌗</span> Map</button>
         <button class="add" id="findb"><span>⌕</span> Search <kbd>⌘⇧F</kbd></button>
         <button class="add" id="histb"><span>↺</span> Undo agent work</button>
+        <button class="add" id="addpage" hidden><span>▭</span> Give it a window</button>
         <div class="row" id="nfbox" hidden><input class="field" id="nfname" placeholder="money.vow" spellcheck="false"></div>
       </div></nav>
     <main class="main" id="main"></main>
@@ -501,6 +505,7 @@ function layout() {
   $("mapb").onclick = () => go(MAP);
   $("findb").onclick = () => go(FIND);
   $("histb").onclick = () => go(HISTORY);
+  $("addpage").onclick = addPage;
   $("newfile").onclick = () => { $("nfbox").hidden = false; $("nfname").focus(); };
   $("nfname").onkeydown = async (e) => {
     if (e.key === "Escape") { $("nfbox").hidden = true; return; }
@@ -521,6 +526,7 @@ async function load(r) {
   root = r;
   files = await vow.files(root);
   if (!files.length) { say("No .vow files in that folder."); welcome(); return; }
+  pages = await vow.page_files(root).catch(() => []);
   file = files.includes("main.vow") ? "main.vow" : files[0];
   layout(); renderCrumb(); $("modes").hidden = false;
   $("runb").hidden = !files.includes("main.vow"); run = null; paintRun();
@@ -534,15 +540,17 @@ function renderCrumb() {
     <button class="ghost" id="other" data-vow-nodrag>Open…</button><button class="ghost" id="fresh" data-vow-nodrag>New…</button>`;
   $("other").onclick = openProject;
   $("fresh").onclick = () => { plan = null; newProject(); };
-  $("filebox").hidden = files.length < 2;
-  $("flist").innerHTML = files.map(f => `<div class="fn${f === file ? " on" : ""}" data-f="${esc(f)}"><span class="nm">${esc(f)}</span></div>`).join("");
+  $("filebox").hidden = files.length + pages.length < 2;
+  $("addpage").hidden = !!pages.length || !files.includes("main.vow");
+  $("flist").innerHTML = [...files, ...pages].map(f => `<div class="fn${f === file ? " on" : ""}" data-f="${esc(f)}"><span class="nm">${esc(f)}</span></div>`).join("");
   for (const el of $("flist").querySelectorAll("[data-f]")) el.onclick = async () => {
     if (el.dataset.f === file) return;
-    file = el.dataset.f; sel = null; strengths = {}; failed = {}; renderCrumb(); await loadFile();
+    file = el.dataset.f; sel = isPage(file) ? PAGE : null; strengths = {}; failed = {}; renderCrumb(); await loadFile();
   };
 }
 
 async function loadFile() {
+  if (isPage(file)) { fns = []; sel = PAGE; marks = {}; renderList(); renderMain(); renderSide(); return; }
   fns = await vow.functions(root, file);
   vow.vocabulary(root, file).then(w => { words = w; }).catch(() => {});
   if (sel === null || (sel !== "" && !page() && !fns.some(f => f.name === sel))) sel = fns.length ? fns[0].name : DESCRIBE;
@@ -605,6 +613,7 @@ function renderMain() {
   if (sel === MAP) return renderMap();
   if (sel === FIND) return renderFind();
   if (sel === HISTORY) return renderHistory();
+  if (sel === PAGE) return renderPageFile();
   const f = current();
   const key = f ? f.name : "";
   const text = key in edits ? edits[key] : f ? `${f.header}\n${f.body}` : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1\n{\n    panic(\"not written yet\");\n}";
@@ -813,6 +822,7 @@ async function suggest() {
 }
 
 async function save() {
+  if (sel === PAGE) return savePage();
   const ta = $("ta"); if (!ta) return;
   const whole = ta.value.trim();
   const r = await vow.save_fn(root, file, sel || "", whole);
@@ -951,6 +961,91 @@ async function find() {
   if (why) say(`Search failed: ${why}`);
   if (q !== finding || sel !== FIND) return;
   hits = hs; $("hits").innerHTML = hitsHtml(); bindHits();
+}
+
+/* ---- the page: React and TypeScript in ui/ ---- */
+async function renderPageFile() {
+  const f0 = file, key = "page:" + f0;
+  const text = key in edits ? edits[key] : await vow.read_page(root, f0).catch(() => "");
+  if (file !== f0 || sel !== PAGE) return;
+  bad = [];
+  $("main").innerHTML = `<div class="fnpage solo"><div class="contract">
+    <div class="file"><span>${esc(f0)} · the app's page</span><span class="hint"><kbd>⌘S</kbd> save &nbsp; <kbd>▶ Run</kbd> to see it</span></div>
+    <div class="seclabel">What it should do</div>
+    <textarea class="ask" id="want" spellcheck="true" placeholder="What should this page do? For example: a list of recipes with a search box; open one to see its steps.">${esc(wantPage)}</textarea>
+    <div class="acts"><span class="small">It writes against the app's pub functions, typed for the page in ui/vow.d.ts, and vowc checks what it writes.</span><div class="grow"></div>
+      <button class="btn go" id="writepage">Write the page <kbd>⌘↵</kbd></button></div>
+    <div class="problems" id="probs"></div>
+    <div class="ed frame"><pre id="hl"></pre><textarea id="ta" spellcheck="false" aria-label="Page"></textarea></div>
+    </div></div>`;
+  const ta = $("ta");
+  ta.value = text; paintPage(); pageCheck();
+  ta.oninput = () => { edits[key] = ta.value; paintPage(); clearTimeout(renderPageFile.c); renderPageFile.c = setTimeout(pageCheck, 700); };
+  ta.onkeydown = (e) => {
+    if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "  "); return; }
+    if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      const line = ta.value.slice(ta.value.lastIndexOf("\n", ta.selectionStart - 1) + 1, ta.selectionStart);
+      document.execCommand("insertText", false, "\n" + line.match(/^\s*/)[0] + (/[{(\[>]\s*$/.test(line) ? "  " : ""));
+    }
+  };
+  const w = $("want"); w.oninput = () => { wantPage = w.value; };
+  w.onkeydown = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); writePage(); } };
+  $("writepage").onclick = writePage;
+}
+
+function paintPage() {
+  const ta = $("ta"); if (!ta) return;
+  $("hl").innerHTML = hl(ta.value, JSKW).split("\n").map((l, i) => bad.includes(i + 1) ? `<span class="bad">${l}</span>` : l).join("\n") + "\n";
+}
+
+async function pageCheck() {
+  const ta = $("ta"); if (!ta || sel !== PAGE) return;
+  const text = ta.value, f0 = file;
+  const ps = await vow.check_page(root, f0, text).catch(() => null);
+  if (!ps || !$("ta") || $("ta").value !== text || file !== f0) return;
+  showPageProblems(ps);
+}
+
+function showPageProblems(ps) {
+  bad = ps.filter(p => p.code.startsWith("E") && p.line > 0).map(p => p.line); paintPage();
+  $("probs").innerHTML = !ps.length ? `<div class="clean">vowc check passes, types and all</div>`
+    : ps.map(p => `<div class="prob ${p.code.startsWith("W") ? "warn" : ""}" ${p.line ? `data-line="${p.line}"` : ""}>${p.line ? `line ${p.line} · ` : ""}${esc(p.code)} ${esc(p.msg)}${p.fix ? `<span class="fx">fix: ${esc(p.fix)}</span>` : ""}</div>`).join("");
+  for (const el of $("probs").querySelectorAll("[data-line]")) el.onclick = () => toLine(+el.dataset.line);
+}
+
+async function savePage() {
+  const ta = $("ta"); if (!ta) return;
+  const r = await vow.save_page(root, file, ta.value).catch(() => null);
+  if (!r) { say("Not saved."); return; }
+  delete edits["page:" + file]; showPageProblems(r.problems);
+  say(r.ok ? "Saved and checked." : "Saved. vowc found problems.");
+  if (r.ok && run && run.running) runApp();
+}
+
+// The model writes the whole file; it goes in the editor unsaved, checked, and ⌘Z takes it back out.
+async function writePage() {
+  const ta = $("ta"), b = $("writepage"); if (!ta || !wantPage.trim() || b.disabled) return;
+  const f0 = file, before = ta.value;
+  b.disabled = true; b.textContent = "Writing the page…";
+  const d = await vow.write_page(root, f0, wantPage.trim(), before).catch(() => null);
+  if (file !== f0 || !$("ta") || $("ta").value !== before) return;
+  b.disabled = false; b.innerHTML = "Write the page <kbd>⌘↵</kbd>";
+  if (!d || !d.text) { say("The model sent back no page. Try again, or say more."); return; }
+  ta.focus(); ta.select(); document.execCommand("insertText", false, d.text);
+  showPageProblems(d.problems);
+  say(d.problems.some(p => p.code.startsWith("E")) ? "The page is in the editor; vowc still finds problems." : "The page is in the editor and checks. ⌘S saves it, then Run.");
+}
+
+async function addPage() {
+  const b = $("addpage"); b.disabled = true; b.lastChild.textContent = " Adding a window…";
+  await vow.checkpoint(root, "Before giving it a window");
+  const ok = await vow.add_page(root).catch(() => false);
+  b.disabled = false; b.lastChild.textContent = " Give it a window";
+  if (!ok) { say("Couldn't add a page. Is vowc 0.57 or later set in the model settings?"); return; }
+  pages = await vow.page_files(root); file = pages.find(p => p.endsWith("App.tsx")) || pages[0]; sel = PAGE;
+  renderCrumb(); await loadFile();
+  say("A React page is in ui/. Say what it should do and the model writes it.");
 }
 
 /* ---- running the app ---- */

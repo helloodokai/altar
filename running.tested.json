@@ -2,7 +2,7 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "running.vow": "1eefa3500424defa32d54c1b0ec125c6c49fdb2210267ab01f9df65539807880"
+  "running.vow": "b96d03fa1377035f8f1abf8ec90c020483cb9051a59b49138d5ade3dbff8ba3e"
  },
  "fns": {
   "crash_of": {
@@ -88,6 +88,12 @@
    "requires": [],
    "ensures": [],
    "examples": 3
+  },
+  "page_rel": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 9
   }
  }
 }
