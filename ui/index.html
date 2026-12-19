@@ -63,8 +63,10 @@
   .main { container-type: inline-size; }
   .main > * { max-width: 820px; margin-left: auto; margin-right: auto; }
   .main > .fnpage { max-width: 1480px; }
+  .main > .fnpage.solo { max-width: 1100px; }
   @container (min-width: 1040px) {
-    .fnpage { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 44px; align-items: start; }
+    .fnpage { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 44px; align-items: start; }
+    .fnpage.solo { display: block; }
     .fnpage .contract { position: sticky; top: 0; }
     .fnpage .work > :first-child { margin-top: 31px; }
   }
@@ -85,6 +87,17 @@
   .tabhint.on { display: block; animation: rise .25s ease both; }
   @keyframes rise { from { opacity: 0; transform: translateY(3px); } }
   .problems { margin-top: 10px; }
+  .bad { background: rgba(224, 108, 108, .13); }
+  .clean { margin-top: 10px; color: var(--soft); font-size: 12px; }
+  .clean::before { content: ""; display: inline-block; width: 6px; height: 6px; background: var(--green); margin-right: 8px; vertical-align: middle; }
+  .prob[data-line] { cursor: pointer; }
+  .pop { position: absolute; z-index: 5; background: var(--raise); border: 1px solid var(--faint); min-width: 300px; max-width: 560px;
+    font: 12px/1.7 var(--mono); box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: rise .12s ease both; }
+  .pop .w { padding: 2px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+  .pop .w.on { background: #1e2622; }
+  .pop .w i { font-style: normal; color: var(--mute); margin-left: 10px; }
+  .pop .w b { font-weight: normal; color: var(--soft); margin-left: 10px; }
+  .pop .note { padding: 6px 10px; color: var(--soft); white-space: normal; border-top: 1px solid var(--faint); font-family: var(--sans, inherit); }
   .prob { font: 12px/1.6 var(--mono); color: var(--red); padding: 6px 0 6px 12px; border-left: 2px solid var(--red); margin: 6px 0;
     -webkit-user-select: text; user-select: text; }
   .prob.warn { color: var(--amber); border-color: var(--amber); }
@@ -333,6 +346,7 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-coder", "ollama-cloud": "gpt-oss:120b" };
 let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", sugg = "", git = null, hub = null, live = {};
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
+let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
 const DESCRIBE = "@describe", POLICY = "@policy";
 const page = () => sel === DESCRIBE || sel === POLICY;
 const kind = (f) => busy === f.name ? "busy" : failed[f.name] ? "bad" : f.unwritten ? "" : "done";
@@ -507,6 +521,7 @@ function renderCrumb() {
 
 async function loadFile() {
   fns = await vow.functions(root, file);
+  vow.vocabulary(root, file).then(w => { words = w; }).catch(() => {});
   if (sel === null || (sel !== "" && !page() && !fns.some(f => f.name === sel))) sel = fns.length ? fns[0].name : DESCRIBE;
   $("write").hidden = mode !== "write" || !fns.some(f => f.unwritten);
   renderList(); renderMain(); renderSide();
@@ -544,24 +559,24 @@ function renderMain() {
   if (sel === DESCRIBE) return renderDescribe();
   if (sel === POLICY) return renderPolicy();
   const f = current();
-  const text = f ? f.header : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1";
-  sugg = "";
+  const key = f ? f.name : "";
+  const text = key in edits ? edits[key] : f ? `${f.header}\n${f.body}` : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1\n{\n    panic(\"not written yet\");\n}";
+  sugg = ""; bad = []; checked = null;
   const ts = f && tries[f.name];
-  $("main").innerHTML = `<div class="fnpage"><div class="contract">
+  const solo = !(f && (busy === f.name || ts));
+  $("main").innerHTML = `<div class="fnpage${solo ? " solo" : ""}"><div class="contract">
     <div class="file"><span>${esc(file)}${f ? " · line " + f.line : " · new function"}</span>
       <span class="hint"><kbd>⌘S</kbd> save &nbsp; <kbd>Tab</kbd> take suggestion</span></div>
-    <div class="ed frame"><pre id="hl"></pre><textarea id="ta" spellcheck="false" aria-label="Header"></textarea></div>
+    <div class="ed frame"><pre id="hl"></pre><textarea id="ta" spellcheck="false" aria-label="Function"></textarea></div>
     <div class="tabhint" id="tabhint">Tab adds the suggested clause.</div>
+    ${f && f.unwritten && busy !== f.name ? `<div class="small" style="margin-top:10px">Not written yet. Write the body yourself, or let the model write it: vowc checks and tests either.</div>` : ""}
     <div class="problems" id="probs"></div>
     ${f ? `<div class="acts">
         ${busy === f.name ? `<button class="btn go busy">Writing…</button>`
           : f.unwritten ? `<button class="btn go" id="one">Write this body <kbd>⌘↵</kbd></button>` : `<button class="btn" id="again">Write it again</button>`}
         <div class="grow"></div><button class="ghost danger" id="rm">${removing === f.name ? "Remove it? Click again" : "Remove"}</button></div>` : ""}
     </div><div class="work">
-    ${f ? (f.unwritten ? `<div class="body"><div class="label" style="margin:0">body</div>${busy === f.name
-          ? `<pre class="wait live" id="live">${esc(live[f.name] || "The model is writing it; vowc checks and tests every try.")}</pre>`
-          : `<div class="wait">Not written yet. The model writes it, then vowc checks and tests what it wrote.</div>`}</div>`
-      : `<details class="body" open><summary>Body, written by the model to this header</summary><pre>${hl(f.body)}</pre></details>`) : ""}
+    ${f && busy === f.name ? `<div class="body"><div class="label" style="margin:0">body</div><pre class="wait live" id="live">${esc(live[f.name] || "The model is writing it; vowc checks and tests every try.")}</pre></div>` : ""}
     ${ts ? `<div class="tries-list">${ts.map((t, i) => t.ok
         ? `<div class="try ok${ts.fresh ? " enter" : ""}" style="animation-delay:${i * 60}ms"><div class="tt">Try ${i + 1} · passes check and test</div></div>`
         : `<details class="try${ts.fresh ? " enter" : ""}" style="animation-delay:${i * 60}ms" ${i === ts.length - 1 ? "open" : ""}>
@@ -577,34 +592,135 @@ function renderMain() {
     await loadFile(); say(r.ok ? `${f.name} removed.` : `${f.name} removed. vowc found problems.`); refreshGit();
   };
   const ta = $("ta");
-  ta.value = text; paint();
-  ta.oninput = () => { sugg = ""; paint(); $("tabhint").classList.remove("on"); clearTimeout(renderMain.t); renderMain.t = setTimeout(suggest, 1100); };
+  ta.value = text; paint(); liveCheck();
+  ta.oninput = () => {
+    edits[key] = ta.value; sugg = ""; paint(); $("tabhint").classList.remove("on"); offer();
+    clearTimeout(renderMain.c); renderMain.c = setTimeout(liveCheck, 450);
+    clearTimeout(renderMain.t); renderMain.t = setTimeout(suggest, 1100);
+  };
+  ta.onblur = () => setTimeout(closePop, 150);
+  ta.onclick = closePop;
   ta.onkeydown = (e) => {
-    if (e.key === "Tab" && sugg) { e.preventDefault(); ta.value = ta.value.replace(/\s*$/, "") + "\n" + sugg; sugg = ""; paint(); $("tabhint").classList.remove("on"); }
+    if (pop && ["ArrowDown", "ArrowUp", "Tab", "Enter", "Escape"].includes(e.key)) {
+      e.preventDefault();
+      if (e.key === "Escape") closePop();
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") { pop.at = (pop.at + (e.key === "ArrowDown" ? 1 : pop.list.length - 1)) % pop.list.length; drawPop(); }
+      else take(pop.list[pop.at]);
+      return;
+    }
+    if (e.key === "Tab" && sugg) { e.preventDefault(); const at = headerEnd(ta.value); ta.value = ta.value.slice(0, at).replace(/\s*$/, "") + "\n" + sugg + "\n" + ta.value.slice(at).replace(/^\s*\n/, ""); edits[key] = ta.value; sugg = ""; paint(); $("tabhint").classList.remove("on"); liveCheck(); }
     else if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "  "); }
   };
 }
 
 function paint() {
-  const ta = $("ta");
-  $("hl").innerHTML = hl(ta.value) + (sugg ? `\n<span class="sugg">${esc(sugg)}</span>` : "") + "\n";
+  const ta = $("ta"), at = headerEnd(ta.value);
+  const head = hl(ta.value.slice(0, at).replace(/\s*$/, "")).split("\n"), rest = ta.value.slice(at).replace(/^\s*\n/, "");
+  const ls = [...head, ...(sugg ? [`<span class="sugg">${esc(sugg)}</span>`] : []), ...(rest ? hl(rest).split("\n") : [])];
+  const shift = sugg ? 1 : 0;
+  $("hl").innerHTML = ls.map((l, i) => bad.includes(i + 1 - (i >= head.length ? shift : 0)) && !(sugg && i === head.length) ? `<span class="bad">${l}</span>` : l).join("\n") + "\n";
+}
+
+// The words that fit what is being typed: methods after a dot, effects in a uses clause, else the rest.
+function offer() {
+  const ta = $("ta"), at = ta.selectionStart, before = ta.value.slice(0, at);
+  const m = /[A-Za-z_][A-Za-z0-9_]*$/.exec(before), frag = m ? m[0] : "";
+  const dot = before[at - frag.length - 1] === ".";
+  if (!frag || (!dot && frag.length < 2)) return closePop();
+  const line = before.slice(before.lastIndexOf("\n") + 1), inUses = /(^|\s)uses\s/.test(line) && !/\{/.test(line);
+  const seen = new Set(), list = [];
+  for (const w of words) {
+    if (!w.name.startsWith(frag) || w.name === frag || seen.has(w.kind + w.name)) continue;
+    if (dot !== (w.kind === "method")) continue;
+    if (inUses !== (w.kind === "effect")) continue;
+    seen.add(w.kind + w.name); list.push(w);
+    if (list.length === 8) break;
+  }
+  if (!list.length) return closePop();
+  pop = { list, at: 0, frag, start: at - frag.length }; drawPop();
+}
+
+function drawPop() {
+  let el = $("pop");
+  if (!el) { el = document.createElement("div"); el.id = "pop"; el.className = "pop"; $("ta").parentNode.appendChild(el); }
+  const at = caretAt(pop.start); el.style.top = `${at.top}px`; el.style.left = `${at.left}px`;
+  const w = pop.list[pop.at];
+  el.innerHTML = pop.list.map((x, i) => `<div class="w${i === pop.at ? " on" : ""}" data-i="${i}">${esc(x.name)}${x.sig && x.sig !== x.name ? `<i>${esc(x.sig)}</i>` : ""}${x.effects ? `<b>uses ${esc(x.effects)}</b>` : ""}</div>`).join("")
+    + (w.note ? `<div class="note">${esc(w.note)}</div>` : "");
+  for (const r of el.querySelectorAll(".w")) r.onmousedown = (e) => { e.preventDefault(); take(pop.list[+r.dataset.i]); };
+}
+
+// Where a character of the editor sits, just below its line: measured in a hidden copy, so wrapped lines count.
+function caretAt(i) {
+  const ta = $("ta"), m = document.createElement("pre");
+  m.style.cssText = "position:absolute;visibility:hidden;top:0;left:0;right:0";
+  m.textContent = ta.value.slice(0, i); const mark = document.createElement("span"); mark.textContent = "x"; m.appendChild(mark);
+  ta.parentNode.appendChild(m);
+  const r = { top: mark.offsetTop + mark.offsetHeight, left: mark.offsetLeft }; m.remove();
+  return r;
+}
+
+function closePop() { pop = null; if ($("pop")) $("pop").remove(); }
+
+// Puts the chosen word in, with an open bracket for a function, as typing it would.
+function take(w) {
+  const ta = $("ta"), frag = pop.frag; closePop();
+  const next = ta.value[ta.selectionStart] || "";
+  document.execCommand("insertText", false, w.name.slice(frag.length) + ((w.kind === "fn" || w.kind === "method") && w.sig.includes("(") && next !== "(" ? "(" : ""));
+}
+
+// Where a function's header ends: the line that opens its body.
+function headerEnd(t) { const m = /\{[ \t]*\n/.exec(t); if (!m) return t.length; const nl = t.lastIndexOf("\n", m.index); return /^\s*\{/.test(t.slice(nl + 1)) ? nl + 1 : m.index; }
+
+// vowc checks the function as it is in the editor, unsaved, against the rest of the project.
+async function liveCheck() {
+  const ta = $("ta"); if (!ta || !root) return;
+  const text = ta.value, name = sel || "";
+  const d = await vow.check_draft(root, file, name, text).catch(() => null);
+  if (!d || !$("ta") || $("ta").value !== text || (sel || "") !== name) return;
+  checked = d; bad = d.problems.filter(p => p.code.startsWith("E") && p.line > 0).map(p => p.line); paint(); showProblems(d.problems);
+}
+
+function showProblems(ps) {
+  const fixes = ps.filter(p => p.fix).length;
+  $("probs").innerHTML = !ps.length ? `<div class="clean">vowc check passes</div>`
+    : ps.map(p => `<div class="prob ${p.code.startsWith("W") ? "warn" : ""}" ${p.line ? `data-line="${p.line}"` : ""}>${p.line ? `line ${p.line} · ` : ""}${esc(p.code)} ${esc(p.msg)}${p.fix ? `<span class="fx">fix: ${esc(p.fix)}</span>` : ""}</div>`).join("")
+      + (fixes ? `<button class="btn" id="applyfix">Apply vowc's ${fixes === 1 ? "fix" : fixes + " fixes"}</button>` : "");
+  for (const el of $("probs").querySelectorAll("[data-line]")) el.onclick = () => toLine(+el.dataset.line);
+  if ($("applyfix")) $("applyfix").onclick = applyFixes;
+}
+
+function toLine(n) {
+  const ta = $("ta"); if (!ta) return;
+  const ls = ta.value.split("\n"); let at = 0;
+  for (let i = 0; i < n - 1 && i < ls.length; i++) at += ls[i].length + 1;
+  ta.focus(); ta.setSelectionRange(at, at + (ls[n - 1] || "").length);
+}
+
+async function applyFixes() {
+  const ta = $("ta"); if (!ta) return;
+  const d = await vow.fix_draft(root, file, sel || "", ta.value).catch(() => null);
+  if (!d || !$("ta")) return;
+  ta.value = d.text; edits[sel || ""] = d.text; checked = d;
+  bad = d.problems.filter(p => p.code.startsWith("E") && p.line > 0).map(p => p.line); paint(); showProblems(d.problems);
+  say("vowc's fixes applied. ⌘S to save.");
 }
 
 async function suggest() {
-  const ta = $("ta"); if (!ta || ta.selectionStart < ta.value.trimEnd().length) return;
+  const ta = $("ta"); if (!ta) return;
+  const at = headerEnd(ta.value); if (ta.selectionStart > at) return;   // the model suggests header clauses
   const before = ta.value;
-  const line = await vow.complete(root, file, before).catch(() => "");
+  const line = await vow.complete(root, file, before.slice(0, at)).catch(() => "");
   if (line && $("ta") && $("ta").value === before) { sugg = line; paint(); $("tabhint").classList.add("on"); }
 }
 
 async function save() {
   const ta = $("ta"); if (!ta) return;
-  const header = ta.value.trim();
-  const r = await vow.save_header(root, file, sel || "", header);
-  $("probs").innerHTML = r.problems.map(p => `<div class="prob ${p.code.startsWith("W") ? "warn" : ""}">line ${p.line} · ${esc(p.code)} ${esc(p.msg)}${p.fix ? `<span class="fx">${esc(p.fix)}</span>` : ""}</div>`).join("");
-  if (sel === "") { const m = header.match(/fn\s+(\w+)/); if (m) sel = m[1]; }
-  const keep = $("probs").innerHTML;
-  await loadFile(); $("probs").innerHTML = keep;
+  const whole = ta.value.trim();
+  const r = await vow.save_fn(root, file, sel || "", whole);
+  delete edits[sel || ""];
+  const m = whole.match(/fn\s+(\w+)/); if (m) sel = m[1];
+  await loadFile(); showProblems(r.problems);
   say(r.ok ? "Saved and checked." : "Saved. vowc found problems.");
   refreshGit();
 }
@@ -633,7 +749,7 @@ async function measure() {
 
 async function writeOne(name) {
   if (busy) return;
-  busy = name; tries[name] = []; live[name] = ""; renderList(); if (sel === name) renderMain();
+  busy = name; tries[name] = []; live[name] = ""; delete edits[name]; renderList(); if (sel === name) renderMain();
   const w = await vow.write_body(root, file, name).catch(e => ({ ok: false, why: String(e), misses: [] }));
   busy = "";
   delete live[name];

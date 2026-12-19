@@ -1,0 +1,141 @@
+// The words the editor offers as you type: the library from `vowc doc`, the project's own functions and
+// types, Vow's keywords and its effects. All pure, so the examples pin it down.
+
+import "parts";
+
+// One word the editor can offer. kind is fn, method, struct, keyword or effect; sig and effects are what the
+// list shows beside the name, note what vowc doc says about it.
+pub struct Word { name: str, kind: str, sig: str, effects: str, note: str, }
+
+// Every name in `vowc doc` output, each form of a line that offers several (a / b) on its own.
+pub fn doc_words(doc: str) -> List[Word] uses Alloc
+  example doc_words("replace(s: str, old: str, new: str) -> str                 uses -            every match")[0].name == "replace"
+  example doc_words("replace(s: str, old: str, new: str) -> str                 uses -            every match")[0].note == "every match"
+  example doc_words("db_close(db: i64)                                          uses Db")[0].effects == "Db"
+  example doc_words("xs.push(v) / xs.pop() -> T          uses -            end operations")[1].name == "pop"
+  example doc_words("xs.push(v) / xs.pop() -> T          uses -            end operations")[1].kind == "method"
+  example doc_words("struct HttpRequest { method: str, } uses -            one request")[0].kind == "struct"
+  example doc_words("struct HttpRequest { method: str, } uses -            one request")[0].name == "HttpRequest"
+  example doc_words("Lists and maps").len == 0
+{
+    var out = list(Word);
+    for l in lines(doc) {
+        let at = l.find(" uses ");
+        if at < 0 { continue; }
+        let sig = trim(l[0..at]);
+        let rest = trim(l[at + 6..l.len]);
+        var eff = rest;
+        var note = "";
+        let gap = rest.find("  ");
+        if gap >= 0 { eff = rest[0..gap]; note = trim(rest[gap..rest.len]); }
+        if eff == "-" { eff = ""; }
+        var forms = list_of([sig]);
+        if not starts_with(sig, "struct ") { forms = split(sig, " / "); }
+        for form in forms {
+            let w = form_word(trim(form));
+            if w.name != "" { out.push(Word { name: w.name, kind: w.kind, sig: trim(form), effects: eff, note: note, }); }
+        }
+    }
+    return out;
+}
+
+// The name a doc form is about, and whether it is a function, a method or a struct.
+fn form_word(form: str) -> Word uses Alloc
+  example form_word("make(T, n: i64) -> []T").name == "make"
+  example form_word("x.len").name == "len"
+  example form_word("x.len").kind == "method"
+  example form_word("copy(mut dst: []T, src: []T)").kind == "fn"
+  example form_word("struct S { a: i64, }").name == "S"
+  example form_word("").name == ""
+{
+    if starts_with(form, "struct ") { return Word { name: ident_at(form, 7), kind: "struct", sig: "", effects: "", note: "", }; }
+    var head = form;
+    let paren = form.find("(");
+    if paren >= 0 { head = form[0..paren]; }
+    let dot = head.find(".");
+    if dot >= 0 { return Word { name: ident_at(head, dot + 1), kind: "method", sig: "", effects: "", note: "", }; }
+    return Word { name: ident_at(head, 0), kind: "fn", sig: "", effects: "", note: "", };
+}
+
+// The identifier starting at index i of the text, "" if there is none.
+fn ident_at(t: str, i: i64) -> str uses Alloc
+  example ident_at("struct Abc {", 7) == "Abc"
+  example ident_at("a_b9(x)", 0) == "a_b9"
+  example ident_at("(x)", 0) == ""
+{
+    var j = i;
+    while j < t.len and ident_char(t[j]) { j += 1; }
+    return t[i..j];
+}
+
+fn ident_char(c: u8) -> bool
+  example ident_char(97u8)
+  example ident_char(95u8)
+  example not ident_char(40u8)
+{
+    return (c >= 97u8 and c <= 122u8) or (c >= 65u8 and c <= 90u8) or (c >= 48u8 and c <= 57u8) or c == 95u8;
+}
+
+// The functions, structs and unions a file declares. From another file only its pub ones count, since only
+// those can be called from here.
+pub fn file_words(text: str, own: bool) -> List[Word] uses Alloc
+  example file_words("// Adds.\npub fn add(a: i64) -> i64 uses Alloc\n{\n}\nfn hid() {\n}\n", false).len == 1
+  example file_words("// Adds.\npub fn add(a: i64) -> i64 uses Alloc\n{\n}\nfn hid() {\n}\n", true).len == 2
+  example file_words("// Adds.\npub fn add(a: i64) -> i64 uses Alloc\n{\n}\n", true)[0].sig == "add(a: i64) -> i64"
+  example file_words("// Adds.\npub fn add(a: i64) -> i64 uses Alloc\n{\n}\n", true)[0].effects == "Alloc"
+  example file_words("// Adds.\npub fn add(a: i64) -> i64 uses Alloc\n{\n}\n", true)[0].note == "Adds."
+  example file_words("pub struct Item { name: str, }\n", false)[0].kind == "struct"
+{
+    var out = list(Word);
+    let ls = lines(text);
+    var i = 0;
+    while i < ls.len {
+        let t = trim(ls[i]);
+        let public = starts_with(t, "pub ");
+        var decl = t;
+        if public { decl = trim(t[4..t.len]); }
+        if own or public {
+            if starts_with(decl, "fn ") {
+                var sig = trim(decl[3..decl.len]);
+                var eff = "";
+                let u = sig.find(" uses ");
+                if u >= 0 { eff = trim(sig[u + 6..sig.len]); sig = trim(sig[0..u]); }
+                if ends_with(sig, "{") { sig = trim(sig[0..sig.len - 1]); }
+                if ends_with(eff, "{") { eff = trim(eff[0..eff.len - 1]); }
+                out.push(Word { name: ident_at(sig, 0), kind: "fn", sig: sig, effects: eff, note: doc_above(ls, i), });
+            } else if starts_with(decl, "struct ") or starts_with(decl, "union ") {
+                var at = 7;
+                if starts_with(decl, "union ") { at = 6; }
+                out.push(Word { name: ident_at(decl, at), kind: "struct", sig: decl, effects: "", note: doc_above(ls, i), });
+            }
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// The doc comment right above line i, as one line of text.
+fn doc_above(ls: List[str], i: i64) -> str uses Alloc
+  example doc_above(lines("// a\n// b\nfn x()"), 2) == "a b"
+  example doc_above(lines("fn x()"), 0) == ""
+{
+    var j = i;
+    while j > 0 and starts_with(trim(ls[j - 1]), "//") { j -= 1; }
+    var parts = list(str);
+    for k in j..i { parts.push(trim(trim(ls[k])[2..trim(ls[k]).len])); }
+    return join(parts, " ");
+}
+
+// Vow's keywords and effects, which every file may use.
+pub fn language_words() -> List[Word] uses Alloc
+  example language_words().len > 30
+{
+    var out = list(Word);
+    for k in split("fn let var if else while for in return match struct union uses requires ensures example pub import as and or not true false arena par const break continue mut timeout retries link extern", " ") {
+        out.push(Word { name: k, kind: "keyword", sig: "", effects: "", note: "", });
+    }
+    for e in split("Io Alloc Fs Proc Net Clock Rand Par Ffi Db Model Env Secret Open Pick Control", " ") {
+        out.push(Word { name: e, kind: "effect", sig: "", effects: "", note: "", });
+    }
+    return out;
+}
