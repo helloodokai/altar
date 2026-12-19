@@ -12,7 +12,8 @@ import "policy";
 import "project";
 import "review";
 
-pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, }
+// ollama: where Ollama, or any server that speaks its OpenAI-style API, answers; "" is this computer.
+pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, ollama: str, }
 pub struct Keys { anthropic: bool, openai: bool, ollama_cloud: bool, }
 pub struct Fn { name: str, header: str, body: str, may: str, line: i64, unwritten: bool,
                 n_requires: i64, n_ensures: i64, n_examples: i64, }
@@ -61,11 +62,12 @@ pub fn settings() -> Settings uses Env, Fs(read), Alloc {
         vowc: json_str(s, "vowc", "vowc"),
         root: json_str(s, "root", ""),
         record: json_bool(s, "record", false),
+        ollama: json_str(s, "ollama", ""),
     };
 }
 
 pub fn save_settings(s: Settings) -> bool uses Env, Fs(write), Alloc {
-    let doc = f"{{\"provider\": {json_quote(s.provider)}, \"model\": {json_quote(s.model)}, \"vowc\": {json_quote(s.vowc)}, \"root\": {json_quote(s.root)}, \"record\": {s.record}}}\n";
+    let doc = f"{{\"provider\": {json_quote(s.provider)}, \"model\": {json_quote(s.model)}, \"vowc\": {json_quote(s.vowc)}, \"root\": {json_quote(s.root)}, \"record\": {s.record}, \"ollama\": {json_quote(s.ollama)}}}\n";
     write_file(settings_path(), doc);
     return true;
 }
@@ -140,7 +142,7 @@ fn path_of(root: str, rel: str) -> str uses Alloc
 }
 
 fn vowc_cmd(s: Settings, args: str) -> str uses Alloc
-  example ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", record: false, }, "check x"), "vowc\" check x 2>&1") or ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", record: false, }, "check x"), "vowc' check x 2>&1")
+  example ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", record: false, ollama: "", }, "check x"), "vowc\" check x 2>&1") or ends_with(vowc_cmd(Settings { provider: "", model: "", vowc: "vowc", root: "", record: false, ollama: "", }, "check x"), "vowc' check x 2>&1")
 {
     return f"{shell_quote(s.vowc)} {args} 2>&1";
 }
@@ -238,6 +240,7 @@ struct Reply { ok: bool, text: str, }
 
 // A plan for a whole project can take a reasoning model minutes; the default 120 seconds cut it off.
 fn ask_model(s: Settings, system: str, prompt: str) -> Reply uses Model, Alloc timeout 600 {
+    let at = use_ollama(s);
     let t = chat_turn(chat_for(s, system, prompt), list(str));
     if t.stop == "error" { return Reply { ok: false, text: t.text, }; }
     return Reply { ok: true, text: t.text, };
@@ -843,12 +846,46 @@ pub fn open_link(url: str) -> bool uses Open {
 
 // ---- models ----------------------------------------------------------------------
 
+// An Ollama address as the runtime takes it: host and port, or a whole https:// address; a trailing slash or
+// /v1 is dropped, http:// is implied, and empty is this computer.
+pub fn ollama_host(address: str) -> str uses Alloc
+  example ollama_host("") == "127.0.0.1:11434"
+  example ollama_host("  ") == "127.0.0.1:11434"
+  example ollama_host("ubuntu-pc.local:8090") == "ubuntu-pc.local:8090"
+  example ollama_host("http://ubuntu-pc.local:8090/v1/") == "ubuntu-pc.local:8090"
+  example ollama_host("https://box.example/v1") == "https://box.example"
+{
+    var a = trim(address);
+    if a.starts_with("http://") { a = a[7..a.len]; }
+    if a.ends_with("/") { a = a[0..a.len - 1]; }
+    if a.ends_with("/v1") { a = a[0..a.len - 3]; }
+    if a.ends_with("/") { a = a[0..a.len - 1]; }
+    if a == "" { return "127.0.0.1:11434"; }
+    return a;
+}
+
+// The base URL of an Ollama address, for asking it which models it has.
+fn ollama_url(address: str) -> str uses Alloc
+  example ollama_url("") == "http://127.0.0.1:11434"
+  example ollama_url("https://box.example") == "https://box.example"
+{
+    let h = ollama_host(address);
+    if h.contains("://") { return h; }
+    return f"http://{h}";
+}
+
+// Points the runtime's Ollama calls at the address the settings name, before a call.
+fn use_ollama(s: Settings) -> bool uses Model, Alloc {
+    return model_set("ollama_host", ollama_host(s.ollama));
+}
+
 // The models a provider offers you, for the settings sheet: Anthropic's and OpenAI's lists (each key goes only to
 // its own host, and only when one is kept), the models Ollama has on this computer, or Ollama's cloud models.
 // Empty when it can't tell.
-pub fn models(provider: str) -> List[str] uses Secret, Net("api.anthropic.com", "api.openai.com", "ollama.com", "127.0.0.1") timeout 10 {
+// Ollama's list comes from wherever the settings say it answers, which may be another computer, so this may reach any host.
+pub fn models(provider: str, address: str) -> List[str] uses Secret, Net timeout 10 {
     if provider == "ollama" {
-        return model_names("ollama", http_request("GET", "http://127.0.0.1:11434/api/tags", list(str), "").body);
+        return model_names("openai", http_request("GET", f"{ollama_url(address)}/v1/models", list(str), "").body);
     }
     if provider == "ollama-cloud" {
         if not has_secret("OLLAMA_API_KEY") { return list(str); }
@@ -917,6 +954,7 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
             match next {
                 Done(d) => { let sent = reply(e.id, written_json(d)); }
                 Again(w) => {
+                    let at = use_ollama(w.s);
                     let st = chat_stream(body_chat(w.s, w.system, try_prompt(w)));
                     writing.set(st, w); caller.set(st, e.id); said.set(st, "");
                 }
@@ -940,6 +978,7 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
                 Again(x) => {
                     let m = x.misses[x.misses.len - 1];
                     let told = page_send(f"{{\"tried\": {json_quote(x.name)}, \"why\": {json_quote(m.why)}, \"body\": {json_quote(m.body)}}}");
+                    let at = use_ollama(x.s);
                     let st = chat_stream(body_chat(x.s, x.system, try_prompt(x)));
                     writing.set(st, x); caller.set(st, call); said.set(st, "");
                 }
