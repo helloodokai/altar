@@ -12,11 +12,12 @@ import "policy";
 import "project";
 import "review";
 import "vocab";
+import "running";
 
 // ollama: where Ollama, or any server that speaks its OpenAI-style API, answers; "" is this computer.
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, ollama: str, }
 pub struct Keys { anthropic: bool, openai: bool, ollama_cloud: bool, }
-pub struct Fn { name: str, header: str, body: str, may: str, line: i64, unwritten: bool,
+pub struct Fn { name: str, header: str, body: str, may: str, line: i64, first: i64, unwritten: bool,
                 n_requires: i64, n_ensures: i64, n_examples: i64, }
 pub struct Saved { ok: bool, problems: List[Problem], }
 pub struct Check { name: str, state: str, }
@@ -197,7 +198,7 @@ pub fn functions(root: str, rel: str) -> List[Fn] uses Env, Fs(read), Proc, Allo
         }
         if p.name == "main" { may = main_may(root); }
         let body = body_of(text, p.name);
-        out.push(Fn { name: p.name, header: header_of(text, p.name), body: body, may: may, line: p.open + 1,
+        out.push(Fn { name: p.name, header: header_of(text, p.name), body: body, may: may, line: p.open + 1, first: p.first + 1,
                       unwritten: unwritten(body), n_requires: req, n_ensures: ens, n_examples: ex, });
     }
     return out;
@@ -222,6 +223,176 @@ pub fn vocabulary(root: str, rel: str) -> List[Word] uses Env, Fs(read), Proc, A
     return out;
 }
 
+// ---- running the app ----------------------------------------------------------------
+
+// The app as it runs: whether it still is, what it printed, the address it serves, and where it stopped
+// (crash.file relative to the project) if it crashed; fn is the function there.
+pub struct RunView { running: bool, built: bool, log: str, url: str, crash: Crash, fn_name: str, }
+
+fn run_dir(root: str) -> str uses Env, Alloc { return f"{settings_path()}-run/{text_hash(root)}"; }
+
+// The names in a folder, sorted; none when it is missing.
+fn dir_items(dir: str) -> List[str] uses Fs(read), Alloc {
+    var out = list(str);
+    if not is_dir(dir) { return out; }
+    for f in list_dir(dir) { out.push(f); }
+    out.sort();
+    return out;
+}
+
+fn on_windows() -> bool uses Env { return env("OS", "") == "Windows_NT"; }
+
+// Builds the project's main.vow (as a desktop app when it has a ui folder) and starts it in the background,
+// in the project's folder, with what it prints going to a log; stops a copy already running first.
+pub fn run_start(root: str) -> RunView uses Env, Fs, Proc, Alloc {
+    let s = settings();
+    let stopped = run_stop(root);
+    let dir = run_dir(root);
+    let made = make_dir(dir);
+    let log = f"{dir}/log.txt";
+    let main_path = path_of(root, "main.vow");
+    var exe = f"{dir}/app";
+    var built = "";
+    if is_dir(f"{root}/ui") and not on_windows() and file_exists("/usr/bin/open") {
+        built = sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow --app -o {shell_quote(f"{dir}/App.app")}")}");
+        exe = f"{dir}/App.app/Contents/MacOS/App";
+        for f in dir_items(f"{dir}/App.app/Contents/MacOS") { if not ends_with(f, ".dSYM") { exe = f"{dir}/App.app/Contents/MacOS/{f}"; } }
+    } else if is_dir(f"{root}/ui") {
+        built = sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow --app -o {shell_quote(exe)}")}");
+    } else {
+        built = sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow -o {shell_quote(exe)}")}");
+    }
+    if on_windows() and not ends_with(exe, ".exe") { exe = f"{exe}.exe"; }
+    if not file_exists(exe) or not file_exists(main_path) {
+        write_file(log, built);
+        return RunView { running: false, built: false, log: built, url: "", crash: crash_of(""), fn_name: "", };
+    }
+    write_file(log, "");
+    var pid = "";
+    if on_windows() {
+        pid = trim(run(f"powershell -NoProfile -Command \"(Start-Process -FilePath '{exe}' -WorkingDirectory '{root}' -RedirectStandardOutput '{log}' -RedirectStandardError '{dir}/err.txt' -PassThru -WindowStyle Hidden).Id\""));
+    } else {
+        pid = trim(run(f"(cd {shell_quote(root)} && exec {shell_quote(exe)} > {shell_quote(log)} 2>&1 < /dev/null) & echo $!"));
+    }
+    write_file(f"{dir}/pid", pid);
+    return run_view(root);
+}
+
+// What the running app has printed so far, and whether it is still running.
+pub fn run_view(root: str) -> RunView uses Env, Fs(read), Proc, Alloc {
+    let dir = run_dir(root);
+    let pid = trim(try_read_file(f"{dir}/pid", ""));
+    var alive = false;
+    if is_i64(pid) {
+        if on_windows() { alive = contains(run(f"tasklist /FI \"PID eq {pid}\" /NH"), pid); }
+        else { alive = run_status(f"kill -0 {pid} 2>/dev/null") == 0; }
+    }
+    let log = capped(f"{try_read_file(f"{dir}/log.txt", "")}{try_read_file(f"{dir}/err.txt", "")}", 20000);
+    var c = crash_of(log);
+    var name = "";
+    if c.file != "" {
+        var rel = c.file;
+        if starts_with(rel, f"{root}/") { rel = rel[root.len + 1..rel.len]; }
+        c = Crash { file: rel, line: c.line, msg: c.msg, };
+        name = fn_at_line(try_read_file(path_of(root, rel), ""), c.line);
+    }
+    return RunView { running: alive, built: is_i64(pid), log: log, url: first_url(log), crash: c, fn_name: name, };
+}
+
+// Stops the app Altar started for this project, if it is running.
+pub fn run_stop(root: str) -> bool uses Env, Fs, Proc, Alloc {
+    let dir = run_dir(root);
+    let pid = trim(try_read_file(f"{dir}/pid", ""));
+    if not is_i64(pid) { return false; }
+    if on_windows() { let out = run(f"taskkill /PID {pid} /T /F"); } else { let code = run_status(f"kill {pid} 2>/dev/null"); }
+    write_file(f"{dir}/pid", "");
+    return true;
+}
+
+// ---- tests, the map and search ---------------------------------------------------------
+
+// What vowc test says about each example in one file.
+pub fn test_file(root: str, rel: str) -> List[Mark] uses Env, Fs(read), Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = path_of(root, rel);
+    return test_marks(sh(vowc_cmd(s, f"test {shell_quote(path)}")), path, try_read_file(path, ""));
+}
+
+// Every function in the project, with the effects it names and the project functions it calls.
+pub fn project_map(root: str) -> List[Node] uses Fs(read), Alloc {
+    var all = list(Node);
+    for f in files(root) {
+        for n in nodes_of(f, try_read_file(path_of(root, f), "")) { all.push(n); }
+    }
+    var names = map(str, bool);
+    for n in all { names.set(n.name, true); }
+    var out = list(Node);
+    for n in all {
+        var calls = list(str);
+        for c in n.calls { if names.has(c) and c != n.name { calls.push(c); } }
+        out.push(Node { file: n.file, name: n.name, line: n.line, effects: n.effects, calls: calls, });
+    }
+    return out;
+}
+
+// The lines of the project that hold the text, as a whole word when whole is true.
+pub fn search(root: str, text: str, whole: bool) -> List[Hit] uses Fs(read), Alloc {
+    var out = list(Hit);
+    for f in files(root) {
+        for h in hits_in(f, try_read_file(path_of(root, f), ""), text, whole) { if out.len < 200 { out.push(h); } }
+    }
+    return out;
+}
+
+// ---- checkpoints: every agent run can be undone ---------------------------------------------
+
+pub struct Checkpoint { id: str, label: str, when: str, }
+
+fn checkpoint_dir(root: str) -> str uses Env, Alloc { return f"{settings_path()}-checkpoints/{text_hash(root)}"; }
+
+// Copies the project's Vow files and policy aside before an agent changes them, under label.
+pub fn checkpoint(root: str, label: str) -> str uses Env, Fs, Clock, Alloc {
+    let when = now_local();
+    let id = replace(replace(when, " ", "_"), ":", "-");
+    let dir = f"{checkpoint_dir(root)}/{id}";
+    let made = make_dir(dir);
+    for f in files(root) {
+        if folder_of(f) != "" { let sub = make_dir(f"{dir}/{folder_of(f)}"); }
+        write_file(path_of(dir, f), read_file(path_of(root, f)));
+    }
+    if file_exists(policy_path(root)) { write_file(policy_path(dir), read_file(policy_path(root))); }
+    write_file(f"{dir}/.label", f"{when}\n{label}");
+    return id;
+}
+
+// The checkpoints of a project, newest first.
+pub fn checkpoints(root: str) -> List[Checkpoint] uses Env, Fs(read), Alloc {
+    var out = list(Checkpoint);
+    let ids = dir_items(checkpoint_dir(root));
+    var i = ids.len - 1;
+    while i >= 0 {
+        let ls = lines(try_read_file(f"{checkpoint_dir(root)}/{ids[i]}/.label", ""));
+        if ls.len >= 2 { out.push(Checkpoint { id: ids[i], label: ls[1], when: ls[0], }); }
+        i -= 1;
+    }
+    return out;
+}
+
+// Puts the project's Vow files and policy back as they were at a checkpoint, after keeping the present
+// state as a checkpoint of its own, so the undo can be undone too. Files made since are left alone.
+pub fn restore(root: str, id: str) -> bool uses Env, Fs, Clock, Alloc
+  requires checkpoint_id(id)
+{
+    let dir = f"{checkpoint_dir(root)}/{id}";
+    if not is_dir(dir) { return false; }
+    let kept = checkpoint(root, "Before an undo");
+    for f in files(dir) { write_file(path_of(root, f), read_file(path_of(dir, f))); }
+    if file_exists(policy_path(dir)) { write_file(policy_path(root), read_file(policy_path(dir))); }
+    return true;
+}
+
 // What vowc says about a function as it is being edited, before it is saved.
 pub struct Draft { problems: List[Problem], text: str, }
 
@@ -231,10 +402,11 @@ fn shadow(root: str, rel: str, name: str, whole: str) -> str uses Env, Fs, Alloc
     let dir = f"{settings_path()}-shadow/{text_hash(root)}";
     let made = make_dir(dir);
     for f in files(root) {
-        if folder_of(f) != "" { let sub = make_dir(path_of(dir, folder_of(f))); }
+        if folder_of(f) != "" { let sub = make_dir(f"{dir}/{folder_of(f)}"); }
         if f != rel { write_file(path_of(dir, f), read_file(path_of(root, f))); }
     }
-    write_file(policy_path(dir), try_read_file(policy_path(root), ""));
+    if file_exists(policy_path(root)) { write_file(policy_path(dir), read_file(policy_path(root))); }
+    else { let gone = remove_file(policy_path(dir)); }   // no policy means no limits; an empty one would allow nothing
     let path = path_of(dir, rel);
     write_file(path, put_fn(try_read_file(path_of(root, rel), ""), name, whole));
     return path;
@@ -640,7 +812,7 @@ pub fn clear_body(root: str, rel: str, name: str) -> bool uses Fs, Alloc {
 pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
     let name = new_name(rel);
     if not safe_rel(name) or file_exists(path_of(root, name)) { return ""; }
-    if folder_of(name) != "" { let made = make_dir(path_of(root, folder_of(name))); }
+    if folder_of(name) != "" { let made = make_dir(f"{root}/{folder_of(name)}"); }
     write_file(path_of(root, name), "");
     return name;
 }

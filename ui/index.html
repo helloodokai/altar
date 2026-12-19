@@ -207,6 +207,18 @@
   .breaches { display: grid; gap: 6px; }
   .breach { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; font-size: 12.5px; color: var(--soft); }
   .breach .where { font: 12px var(--mono); color: var(--amber, #d29922); }
+  .tests { margin-left: auto; font-size: 11px; color: var(--mute); } .tests.no { color: var(--red); }
+  .marks { margin-top: 14px; } .mark { font: 12px/1.6 var(--mono); color: var(--soft); padding: 2px 0; cursor: pointer; }
+  .mark::before { content: "✓ "; color: var(--green); } .mark.no { color: var(--red); } .mark.no::before { content: "✗ "; color: var(--red); }
+  .runpage, .mappage, .findpage, .histpage { padding: 28px 36px 60px; max-width: 1100px; }
+  .log { font: 12px/1.6 var(--mono); color: var(--soft); background: var(--raise); padding: 14px 16px; white-space: pre-wrap; max-height: 60vh; overflow: auto; margin-top: 14px; }
+  .crash { border-left: 2px solid var(--red); padding: 10px 14px; margin-top: 16px; } .crash b { color: var(--red); font-weight: 400; }
+  .state { font-size: 13px; color: var(--soft); } .state i { display: inline-block; width: 7px; height: 7px; margin-right: 8px; background: var(--mute); }
+  .state.on i { background: var(--green); animation: breathe 1.6s ease-in-out infinite; } .state.bad i { background: var(--red); }
+  .row2 { display: grid; grid-template-columns: 200px 1fr; gap: 4px 18px; font: 12.5px/1.7 var(--mono); }
+  .row2 .k { color: var(--mute); } .go2 { cursor: pointer; color: var(--ink); } .go2:hover { color: var(--green); }
+  .hit { font: 12.5px/1.6 var(--mono); padding: 4px 0; cursor: pointer; color: var(--soft); } .hit:hover { color: var(--ink); } .hit span { color: var(--mute); margin-right: 10px; }
+  .cp { display: flex; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; } .cp .when { color: var(--mute); font: 12px var(--mono); width: 170px; }
   .seclabel { font-size: 11px; color: var(--mute); letter-spacing: .08em; margin-top: 26px; margin-bottom: 8px; }
   .fits { color: var(--green); font-size: 13px; }
   .empty-pol { color: var(--soft); margin-bottom: 14px; }
@@ -305,6 +317,7 @@
   <span class="pill kept" id="kept" hidden title="Bodies kept as training data"><i></i><span></span></span>
   <span class="pill" id="branch" hidden></span>
   <div class="modes" id="modes" data-vow-nodrag hidden><button data-m="write" class="on">Write</button><button data-m="review">Review</button><button data-m="bench">Bench</button></div>
+  <button class="pill" id="runb" data-vow-nodrag hidden>▶ Run</button>
   <button class="pill" id="model" data-vow-nodrag></button>
   <button class="btn go" id="write" data-vow-nodrag hidden>Write the bodies</button>
 </div>
@@ -347,8 +360,9 @@ const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-c
 let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", ghost = null, git = null, hub = null, live = {};
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
 let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
-const DESCRIBE = "@describe", POLICY = "@policy";
-const page = () => sel === DESCRIBE || sel === POLICY;
+const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history";
+const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY].includes(sel);
+let marks = {}, nodes = [], run = null, hits = [], finding = "", whole = true, undoing = "";   // test results per function; the project's map; the running app
 const kind = (f) => busy === f.name ? "busy" : failed[f.name] ? "bad" : f.unwritten ? "" : "done";
 
 function progress(done, total) {
@@ -386,6 +400,7 @@ function hl(src) {
 
 /* ---- screens ---- */
 function welcome() {
+  $("runb").hidden = true;
   $("crumb").textContent = ""; $("write").hidden = true; $("branch").hidden = true; $("modes").hidden = true;
   $("stage").innerHTML = `<div class="welcome"><div>
     <h1>You write the <em>header</em>.<br>The model writes the body.</h1>
@@ -400,7 +415,7 @@ let plan = null, planning = false, pName = "", pParent = "", pWant = "";
 async function newProject() {
   if (!pParent && S.root) pParent = S.root.replace(/[\\/][^\\/]+[\\/]?$/, "");
   if (!pParent) pParent = await vow.default_parent();
-  $("crumb").textContent = ""; $("write").hidden = true; $("branch").hidden = true; $("modes").hidden = true;
+  $("crumb").textContent = ""; $("write").hidden = true; $("branch").hidden = true; $("modes").hidden = true; $("runb").hidden = true;
   const where = () => pParent ? `in ${esc(pParent.split(/[\\/]/).filter(Boolean).pop() || pParent)}/<b>${esc(pName || "…")}</b>` : "Choose a folder";
   $("stage").innerHTML = `<div class="newp">
     <h2 class="lead">What are you <em>building</em>?</h2>
@@ -452,6 +467,7 @@ async function createProject() {
   await writeProject();
 }
 async function writeProject() {
+  await vow.checkpoint(root, "Before the model wrote the bodies");
   // main last; then one more pass, since a body can fail only because a function it calls wasn't written yet
   const order = [...files.filter(f => f !== "main.vow"), ...files.filter(f => f === "main.vow")];
   for (const pass of [1, 2]) for (const f of order) {
@@ -472,6 +488,9 @@ function layout() {
         <button class="add" id="add"><span>+</span> New header</button>
         <button class="add" id="newfile"><span>▢</span> New file</button>
         <button class="add" id="pol"><span>◇</span> Policy</button>
+        <button class="add" id="mapb"><span>⌗</span> Map</button>
+        <button class="add" id="findb"><span>⌕</span> Search <kbd>⌘⇧F</kbd></button>
+        <button class="add" id="histb"><span>↺</span> Undo agent work</button>
         <div class="row" id="nfbox" hidden><input class="field" id="nfname" placeholder="money.vow" spellcheck="false"></div>
       </div></nav>
     <main class="main" id="main"></main>
@@ -479,6 +498,9 @@ function layout() {
   $("add").onclick = () => go("");
   $("describe").onclick = () => go(DESCRIBE);
   $("pol").onclick = () => { pol = null; go(POLICY); };
+  $("mapb").onclick = () => go(MAP);
+  $("findb").onclick = () => go(FIND);
+  $("histb").onclick = () => go(HISTORY);
   $("newfile").onclick = () => { $("nfbox").hidden = false; $("nfname").focus(); };
   $("nfname").onkeydown = async (e) => {
     if (e.key === "Escape") { $("nfbox").hidden = true; return; }
@@ -501,6 +523,7 @@ async function load(r) {
   if (!files.length) { say("No .vow files in that folder."); welcome(); return; }
   file = files.includes("main.vow") ? "main.vow" : files[0];
   layout(); renderCrumb(); $("modes").hidden = false;
+  $("runb").hidden = !files.includes("main.vow"); run = null; paintRun();
   await loadFile();
   hub = null; await refreshGit(); refreshHub();
 }
@@ -525,6 +548,23 @@ async function loadFile() {
   if (sel === null || (sel !== "" && !page() && !fns.some(f => f.name === sel))) sel = fns.length ? fns[0].name : DESCRIBE;
   $("write").hidden = mode !== "write" || !fns.some(f => f.unwritten);
   renderList(); renderMain(); renderSide();
+  runTests(); vow.project_map(root).then(n => { nodes = n; renderSide(); }).catch(() => {});
+}
+
+// vowc test on the file; each function's examples marked pass or fail in the list and under the editor.
+async function runTests() {
+  const f0 = file, t = (runTests.n = (runTests.n || 0) + 1);
+  const ms = await vow.test_file(root, f0).catch(() => null);
+  if (!ms || t !== runTests.n || f0 !== file) return;
+  marks = {}; for (const m of ms) (marks[m.name] = marks[m.name] || []).push(m);
+  renderList(); showMarks();
+}
+
+function showMarks() {
+  const el = $("marks"), f = current(); if (!el || !f) return;
+  const ms = marks[f.name] || [];
+  el.innerHTML = ms.length ? `<div class="label" style="margin:0 0 4px">tests</div>` + ms.map(m => `<div class="mark${m.ok ? "" : " no"}" data-l="${m.line - f.first + 1}">${esc(m.text)}</div>`).join("") : "";
+  for (const r of el.querySelectorAll(".mark")) r.onclick = () => toLine(+r.dataset.l);
 }
 
 /* main's loop sends the reply as it streams in, and each try that fails */
@@ -538,11 +578,14 @@ function renderList() {
   $("list").innerHTML = fns.map(f => {
     const cls = ["fn", f.name === sel && mode === "write" ? "on" : "", kind(f)].join(" ");
     const t = tries[f.name];
-    return `<div class="${cls}" data-n="${esc(f.name)}"><span class="dot"></span><span class="nm">${esc(f.name)}</span>${t ? `<span class="tries">${t.length}×</span>` : ""}</div>`;
+    const ms = marks[f.name] || [], no = ms.filter(m => !m.ok).length;
+    const badge = t ? `<span class="tries">${t.length}×</span>` : ms.length ? `<span class="tests${no ? " no" : ""}" title="examples passing">${ms.length - no}/${ms.length}</span>` : "";
+    return `<div class="${cls}" data-n="${esc(f.name)}"><span class="dot"></span><span class="nm">${esc(f.name)}</span>${badge}</div>`;
   }).join("") + (sel === "" ? `<div class="fn on"><span class="dot"></span><span class="nm">new</span></div>` : "")
     ;
   $("describe").classList.toggle("on", sel === DESCRIBE && mode === "write");
   $("pol").classList.toggle("on", sel === POLICY && mode === "write");
+  $("mapb").classList.toggle("on", sel === MAP); $("findb").classList.toggle("on", sel === FIND); $("histb").classList.toggle("on", sel === HISTORY);
   for (const el of document.querySelectorAll(".fn[data-n]")) el.onclick = () => go(el.dataset.n);
 }
 
@@ -558,6 +601,10 @@ function renderMain() {
   if (mode === "review") return renderReview();
   if (sel === DESCRIBE) return renderDescribe();
   if (sel === POLICY) return renderPolicy();
+  if (sel === RUN) return renderRun();
+  if (sel === MAP) return renderMap();
+  if (sel === FIND) return renderFind();
+  if (sel === HISTORY) return renderHistory();
   const f = current();
   const key = f ? f.name : "";
   const text = key in edits ? edits[key] : f ? `${f.header}\n${f.body}` : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1\n{\n    panic(\"not written yet\");\n}";
@@ -566,11 +613,12 @@ function renderMain() {
   const solo = !(f && (busy === f.name || ts));
   $("main").innerHTML = `<div class="fnpage${solo ? " solo" : ""}"><div class="contract">
     <div class="file"><span>${esc(file)}${f ? " · line " + f.line : " · new function"}</span>
-      <span class="hint"><kbd>⌘S</kbd> save &nbsp; <kbd>Tab</kbd> take suggestion</span></div>
+      <span class="hint"><kbd>⌘S</kbd> save &nbsp; <kbd>Tab</kbd> take suggestion &nbsp; <kbd>⌘</kbd>-click a name to go to it</span></div>
     <div class="ed frame"><pre id="hl"></pre><textarea id="ta" spellcheck="false" aria-label="Function"></textarea></div>
     <div class="tabhint" id="tabhint"></div>
     ${f && f.unwritten && busy !== f.name ? `<div class="small" style="margin-top:10px">Not written yet. Write the body yourself, or let the model write it: vowc checks and tests either.</div>` : ""}
     <div class="problems" id="probs"></div>
+    <div class="marks" id="marks"></div>
     ${f ? `<div class="acts">
         ${busy === f.name ? `<button class="btn go busy">Writing…</button>`
           : f.unwritten ? `<button class="btn go" id="one">Write this body <kbd>⌘↵</kbd></button>` : `<button class="btn" id="again">Write it again</button>`}
@@ -599,7 +647,11 @@ function renderMain() {
     clearTimeout(renderMain.t); renderMain.t = setTimeout(suggest, 1100);
   };
   ta.onblur = () => setTimeout(closePop, 150);
-  ta.onclick = () => { closePop(); if (ghost) { ghost = null; paint(); $("tabhint").classList.remove("on"); } };
+  ta.onclick = (e) => {
+    closePop(); if (ghost) { ghost = null; paint(); $("tabhint").classList.remove("on"); }
+    if (e.metaKey || e.ctrlKey) { const w = wordAt(ta.value, ta.selectionStart); if (w) gotoFn(w); }
+  };
+  showMarks();
   ta.onkeydown = (e) => {
     if (pop && ["ArrowDown", "ArrowUp", "Tab", "Enter", "Escape"].includes(e.key)) {
       e.preventDefault();
@@ -706,9 +758,10 @@ function showProblems(ps) {
     : ps.map(p => `<div class="prob ${p.code.startsWith("W") ? "warn" : ""}" ${p.line ? `data-line="${p.line}"` : ""}>${p.line ? `line ${p.line} · ` : ""}${esc(p.code)} ${esc(p.msg)}${p.fix ? `<span class="fx">fix: ${esc(p.fix)}</span>` : ""}</div>`).join("")
       + (fixes ? `<button class="btn" id="applyfix">Apply vowc's ${fixes === 1 ? "fix" : fixes + " fixes"}</button>` : "")
       + (ps.some(p => p.code.startsWith("E") && !p.fix) ? ` <button class="btn" id="modelfix">Ask the model to fix it</button>` : "");
+  const told = ps.map(p => `${p.line ? `line ${p.line}: ` : ""}${p.code} ${p.msg}`).join("\n");
   for (const el of $("probs").querySelectorAll("[data-line]")) el.onclick = () => toLine(+el.dataset.line);
   if ($("applyfix")) $("applyfix").onclick = applyFixes;
-  if ($("modelfix")) $("modelfix").onclick = () => modelFix(ps);
+  if ($("modelfix")) $("modelfix").onclick = () => modelFix(told, $("modelfix"));
 }
 
 function toLine(n) {
@@ -719,13 +772,13 @@ function toLine(n) {
 }
 
 // The model rewrites the function against vowc's problems; its answer goes in the editor unsaved and is checked.
-async function modelFix(ps) {
-  const ta = $("ta"), btn = $("modelfix"); if (!ta) return;
-  const name = sel || "", before = ta.value;
+async function modelFix(told, btn) {
+  const ta = $("ta"); if (!ta) return;
+  const name = sel || "", before = ta.value, label = btn.textContent;
   btn.disabled = true; btn.textContent = "The model is fixing it…";
-  const d = await vow.model_fix(root, file, name, before, ps.map(p => `${p.line ? `line ${p.line}: ` : ""}${p.code} ${p.msg}`).join("\n")).catch(() => null);
+  const d = await vow.model_fix(root, file, name, before, told).catch(() => null);
   if (!$("ta") || (sel || "") !== name || $("ta").value !== before) return;
-  if (!d || !d.text) { btn.disabled = false; btn.textContent = "Ask the model to fix it"; say("The model sent back no function. Try again, or fix it by hand."); return; }
+  if (!d || !d.text) { btn.disabled = false; btn.textContent = label; say("The model sent back no function. Try again, or fix it by hand."); return; }
   ta.focus(); ta.select(); document.execCommand("insertText", false, d.text);
   checked = d; bad = d.problems.filter(p => p.code.startsWith("E") && p.line > 0).map(p => p.line); paint(); showProblems(d.problems);
   say(d.problems.some(p => p.code.startsWith("E")) ? "The model's try is in the editor; vowc still finds problems." : "The model's fix is in the editor and vowc check passes. ⌘S saves it, ⌘Z undoes it.");
@@ -767,6 +820,7 @@ async function save() {
   const m = whole.match(/fn\s+(\w+)/); if (m) sel = m[1];
   await loadFile(); showProblems(r.problems);
   say(r.ok ? "Saved and checked." : "Saved. vowc found problems.");
+  if (r.ok && run && run.running) runApp();
   refreshGit();
 }
 
@@ -779,8 +833,9 @@ function renderSide() {
     <div class="sec"><h3>strength</h3>${st ? `<div class="meter ${pct < 75 ? "low" : ""}"><i style="width:${pct}%"></i></div>
       <div class="small">${st.total ? `The tests catch ${st.caught} of ${st.total} deliberate changes to the body.${pct < 75 ? " Add an example for a case they miss." : ""}` : "No body to change yet."}</div>`
       : `<div class="small"><span class="link" id="measure">Measure</span> how tightly the header holds the body.</div>`}</div>` : "")
-    + `<div id="gitbox"></div>`;
+    + (f ? linksOf(f.name) : "") + `<div id="gitbox"></div>`;
   if ($("measure")) $("measure").onclick = measure;
+  for (const el of $("side").querySelectorAll("[data-go]")) el.onclick = () => gotoFn(el.dataset.go);
   renderGit();
 }
 
@@ -792,8 +847,9 @@ async function measure() {
   renderSide();
 }
 
-async function writeOne(name) {
+async function writeOne(name, inBatch) {
   if (busy) return;
+  if (!inBatch) await vow.checkpoint(root, `Before the model wrote ${name}`);
   busy = name; tries[name] = []; live[name] = ""; delete edits[name]; renderList(); if (sel === name) renderMain();
   const w = await vow.write_body(root, file, name).catch(e => ({ ok: false, why: String(e), misses: [] }));
   busy = "";
@@ -812,7 +868,7 @@ async function writeBodies(retry) {
   let stuck = false;
   for (const name of todo) {
     b.textContent = `Writing ${done + 1} of ${todo.length}…`; progress(done, todo.length);
-    if (await writeOne(name)) passed++;
+    if (await writeOne(name, true)) passed++;
     done++;
     if (/in other files of the program/.test(failed[name] || "")) { stuck = true; break; }   // no body can pass until those are fixed
   }
@@ -821,6 +877,150 @@ async function writeBodies(retry) {
   else say(`${passed} of ${todo.length} written and passing.`);
   strengths = {}; renderSide(); refreshGit();
   return stuck;
+}
+
+/* ---- navigation: the map, definitions and usages ---- */
+const nodeOf = (name) => nodes.find(n => n.name === name);
+const callersOf = (name) => nodes.filter(n => n.calls.includes(name)).map(n => n.name);
+
+function wordAt(t, i) {
+  let a = i, b = i;
+  while (a > 0 && /\w/.test(t[a - 1])) a--;
+  while (b < t.length && /\w/.test(t[b])) b++;
+  return t.slice(a, b);
+}
+
+// Opens a project function by name, in whatever file it is.
+async function gotoFn(name, line) {
+  const n = nodeOf(name); if (!n) return false;
+  if (mode !== "write") setMode("write");
+  if (n.file !== file) { file = n.file; sel = name; strengths = {}; failed = {}; renderCrumb(); await loadFile(); }
+  else go(name);
+  if (line) { const f = current(); if (f) toLine(line - f.first + 1); }
+  return true;
+}
+
+function linksOf(name) {
+  const n = nodeOf(name); if (!n) return "";
+  const by = callersOf(name);
+  const list = (xs) => xs.length ? xs.map(x => `<span class="go2" data-go="${esc(x)}">${esc(x)}</span>`).join(", ") : `<span class="small">none</span>`;
+  return `<div class="sec"><h3>calls</h3><div class="small">${list(n.calls)}</div></div><div class="sec"><h3>called by</h3><div class="small">${list(by)}</div></div>`;
+}
+
+// The effect names a uses clause gives, without their arguments: Db(read), Net("x") -> Db, Net.
+const effectNames = (e) => e.split(/,(?![^(]*\))/).map(x => x.trim().replace(/\(.*$/, "")).filter(x => x && x !== "Alloc");
+
+function renderMap() {
+  const from = {}, seen = new Set(["main"]), todo = ["main"];   // how main reaches each function
+  while (todo.length) { const a = todo.shift(), n = nodeOf(a); if (n) for (const c of n.calls) if (!seen.has(c)) { seen.add(c); from[c] = a; todo.push(c); } }
+  const path = (x) => { const p = [x]; while (from[p[0]]) p.unshift(from[p[0]]); return p; };
+  const byEffect = {};
+  for (const n of nodes) for (const e of effectNames(n.effects)) (byEffect[e] = byEffect[e] || []).push(n);
+  const fx = Object.keys(byEffect).sort();
+  const go = (x) => `<span class="go2" data-go="${esc(x)}">${esc(x)}</span>`;
+  $("main").innerHTML = `<div class="mappage">
+    <h2 class="lead">How it <em>hangs together</em></h2>
+    <p class="sub">Where the program reaches outside itself, and the path from main to each place. Everything else is pure.</p>
+    ${fx.length ? fx.map(e => `<div class="seclabel">${esc(e)}</div><div class="row2">${byEffect[e].map(n => `<div>${go(n.name)}</div><div class="k">${seen.has(n.name) && n.name !== "main" ? path(n.name).map(go).join(" → ") : n.name === "main" ? "the entry point" : "not reached from main"}</div>`).join("")}</div>`).join("")
+      : `<div class="fits">Nothing reaches outside the program.</div>`}
+    <div class="seclabel">Every function</div>
+    <div class="row2">${nodes.map(n => `<div>${go(n.name)}</div><div class="k">${esc(n.file)}${n.effects ? ` · uses ${esc(n.effects)}` : " · pure"}${n.calls.length ? ` · calls ${n.calls.map(go).join(", ")}` : ""}</div>`).join("")}</div></div>`;
+  for (const el of $("main").querySelectorAll("[data-go]")) el.onclick = () => gotoFn(el.dataset.go);
+}
+
+function renderFind() {
+  $("main").innerHTML = `<div class="findpage">
+    <div class="acts" style="margin-top:0"><input class="field" id="q" placeholder="A name or any text" spellcheck="false" value="${esc(finding)}" style="flex:1">
+      <button class="ghost" id="whole">${whole ? "Whole words" : "Any text"}</button></div>
+    <div id="hits">${hitsHtml()}</div></div>`;
+  const q = $("q"); q.focus(); q.select();
+  q.oninput = () => { finding = q.value; clearTimeout(renderFind.t); renderFind.t = setTimeout(find, 200); };
+  $("whole").onclick = () => { whole = !whole; $("whole").textContent = whole ? "Whole words" : "Any text"; find(); };
+  bindHits();
+}
+function hitsHtml() {
+  if (!finding) return `<p class="sub">Searches every .vow file of the project. A function's name finds where it is defined and every use.</p>`;
+  if (!hits.length) return `<p class="sub">Nothing found.</p>`;
+  return hits.map(h => `<div class="hit" data-f="${esc(h.file)}" data-n="${esc(h.fn_name)}" data-l="${h.line}"><span>${esc(h.file)}:${h.line}${h.fn_name ? " · " + esc(h.fn_name) : ""}</span>${esc(h.text)}</div>`).join("");
+}
+function bindHits() { for (const el of document.querySelectorAll(".hit")) el.onclick = () => el.dataset.n ? gotoFn(el.dataset.n, +el.dataset.l) : null; }
+async function find() {
+  const q = finding;
+  let why = "";
+  const hs = q.trim() ? await vow.search(root, q.trim(), whole).catch(e => { why = String(e); return []; }) : [];
+  if (why) say(`Search failed: ${why}`);
+  if (q !== finding || sel !== FIND) return;
+  hits = hs; $("hits").innerHTML = hitsHtml(); bindHits();
+}
+
+/* ---- running the app ---- */
+function paintRun() {
+  const b = $("runb");
+  b.textContent = run && run.running ? "● Running" : "▶ Run";
+  b.classList.toggle("on", !!(run && run.running));
+}
+
+async function runApp() {
+  const b = $("runb"); b.textContent = "Building…"; b.classList.add("busy");
+  run = await vow.run_start(root).catch(e => ({ running: false, built: false, log: String(e), url: "", crash: { file: "" }, fn_name: "" }));
+  b.classList.remove("busy"); paintRun(); go(RUN); watchRun(true);
+}
+
+// Reads what the app printed every second while it runs, and opens its address the first time it prints one.
+function watchRun(fresh) {
+  clearInterval(watchRun.t); let opened = !fresh;
+  const tick = async () => {
+    const was = run;
+    run = await vow.run_view(root).catch(() => run);
+    if (run.url && !opened) { opened = true; vow.open_link(run.url); }
+    if (run.crash.file && !(was && was.crash.file)) say(`The app stopped: ${run.crash.msg}`);
+    paintRun(); if (sel === RUN) renderRun();
+    if (!run.running) clearInterval(watchRun.t);
+  };
+  tick(); watchRun.t = setInterval(tick, 1000);
+}
+
+function renderRun() {
+  const r = run || { running: false, built: false, log: "", url: "", crash: { file: "" }, fn_name: "" }, c = r.crash;
+  const state = !r.built ? `<span class="state bad"><i></i>It did not build.</span>` : r.running ? `<span class="state on"><i></i>Running${r.url ? ` at <span class="go2" id="url">${esc(r.url)}</span>` : ""}</span>`
+    : c.file ? `<span class="state bad"><i></i>Stopped with an error.</span>` : `<span class="state"><i></i>Stopped.</span>`;
+  $("main").innerHTML = `<div class="runpage">
+    <div class="acts" style="margin-top:0">${state}<div class="grow"></div>
+      ${r.running ? `<button class="btn" id="stop">Stop</button><button class="btn" id="again">Restart</button>` : `<button class="btn go" id="again">Run it again</button>`}</div>
+    ${c.file ? `<div class="crash"><b>${esc(c.msg)}</b><div class="small">${esc(c.file)}:${c.line}${r.fn_name ? ` in ${esc(r.fn_name)}` : ""}</div>
+      ${r.fn_name ? `<div class="acts"><button class="btn" id="open">Open ${esc(r.fn_name)}</button><button class="btn go" id="crashfix">Ask the model to fix it</button>
+        <span class="small">It adds an example that repeats the crash, so it stays fixed.</span></div>` : ""}</div>` : ""}
+    <pre class="log" id="log">${esc(r.log || (r.running ? "Nothing printed yet." : ""))}</pre></div>`;
+  const log = $("log"); log.scrollTop = log.scrollHeight;
+  if ($("url")) $("url").onclick = () => vow.open_link(r.url);
+  if ($("stop")) $("stop").onclick = async () => { await vow.run_stop(root); run = await vow.run_view(root); paintRun(); renderRun(); };
+  $("again").onclick = runApp;
+  if ($("open")) $("open").onclick = () => gotoFn(r.fn_name, c.line);
+  if ($("crashfix")) $("crashfix").onclick = async () => {
+    if (!(await gotoFn(r.fn_name, c.line))) return;
+    const f = current(), at = c.line - f.first + 1;
+    const btn = document.createElement("button"); btn.className = "btn"; $("probs").appendChild(btn);
+    await modelFix(`The running app stopped at line ${at} of this function with: panic: ${c.msg}\nFirst add an example to the header that repeats this failure, then fix the body so every example passes.`, btn);
+    btn.remove();
+  };
+}
+
+/* ---- undo agent work ---- */
+async function renderHistory() {
+  $("main").innerHTML = `<div class="histpage"><h2 class="lead">Undo <em>agent work</em></h2>
+    <p class="sub">Altar keeps the project's Vow files and policy before every model run. Putting one back keeps the files as they are now as a checkpoint first, so you can undo the undo.</p><div id="cps"></div></div>`;
+  const cps = await vow.checkpoints(root).catch(() => []);
+  if (sel !== HISTORY) return;
+  $("cps").innerHTML = cps.length ? cps.map(c => `<div class="cp"><span class="when">${esc(c.when)}</span><span>${esc(c.label)}</span><div class="grow"></div>
+      <button class="ghost${undoing === c.id ? " danger" : ""}" data-id="${esc(c.id)}">${undoing === c.id ? "Put it back? Click again" : "Put it back"}</button></div>`).join("")
+    : `<div class="small">Nothing yet. A checkpoint is made each time the model writes.</div>`;
+  for (const el of $("cps").querySelectorAll("[data-id]")) el.onclick = async () => {
+    if (undoing !== el.dataset.id) { undoing = el.dataset.id; renderHistory(); return; }
+    undoing = ""; const ok = await vow.restore(root, el.dataset.id).catch(() => false);
+    edits = {}; files = await vow.files(root); if (!files.includes(file)) file = files[0];
+    say(ok ? "Put back. Your files from before are kept as a checkpoint." : "That checkpoint is gone.");
+    renderCrumb(); await loadFile(); renderHistory(); refreshGit();
+  };
 }
 
 /* ---- describe ---- */
@@ -859,6 +1059,7 @@ async function draft() {
 async function keepDrafts() {
   const chosen = drafts.filter(d => d.on).map(d => d.header);
   if (!chosen.length) return;
+  await vow.checkpoint(root, "Before adding the model's headers");
   const r = await vow.add_headers(root, file, chosen);
   const first = (chosen[0].match(/fn\s+(\w+)/) || [])[1];
   drafts = []; want = ""; sel = first || null;
@@ -1110,11 +1311,13 @@ $("chk").onclick = () => latest ? installUpdate() : checkUpdate(false);
 
 function paintModel() { $("model").textContent = S.model; }
 $("model").onclick = openSettings;
-$("write").onclick = () => writeProject();   // every file's unwritten bodies, main last
+$("write").onclick = () => writeProject();
+$("runb").onclick = () => run && run.running ? go(RUN) : runApp();   // every file's unwritten bodies, main last
 
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }
   if ((e.metaKey || e.ctrlKey) && e.key === "k" && root) { e.preventDefault(); go(DESCRIBE); }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "f" || e.key === "F") && root) { e.preventDefault(); go(FIND); }
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && mode === "write" && !page()) { const f = current(); if (f && f.unwritten) { e.preventDefault(); writeOne(f.name); } }
   const typing = /^(TEXTAREA|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
   if (!typing && root && mode === "write" && (e.key === "ArrowDown" || e.key === "ArrowUp") && fns.length) {
