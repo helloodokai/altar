@@ -1,0 +1,142 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "vocab.vow": "fb7c87d0c61712b5055f4b7eccfb5dd6dabbcb0e872fbbd2087e0ce841e709dd",
+  "parts.vow": "f3113ddbdbe5419a3cfe5e700ac8d9740a6708bc8b5bdc5589f3077a35dde68f"
+ },
+ "fns": {
+  "doc_words": {
+   "file": "vocab.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 8
+  },
+  "form_word": {
+   "file": "vocab.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "ident_at": {
+   "file": "vocab.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "ident_char": {
+   "file": "vocab.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "file_words": {
+   "file": "vocab.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "doc_above": {
+   "file": "vocab.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "language_words": {
+   "file": "vocab.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "fn_name": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "brace_delta": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "opens_body": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "parts": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "find_part": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "join_lines": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "header_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "body_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "put": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "add_header": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "unwritten": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "fn_at_line": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "put_fn": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "put_fn_at": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "fn_text": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  }
+ }
+}

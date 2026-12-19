@@ -11,6 +11,7 @@ import "forge";
 import "policy";
 import "project";
 import "review";
+import "vocab";
 
 // ollama: where Ollama, or any server that speaks its OpenAI-style API, answers; "" is this computer.
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, ollama: str, }
@@ -206,18 +207,80 @@ fn check_file(s: Settings, path: str) -> List[Problem] uses Proc, Alloc {
     return problems(sh(vowc_cmd(s, f"check {shell_quote(path)}")));
 }
 
-// Puts a header back in its file (a new function when name is ""), then checks the file.
-pub fn save_header(root: str, rel: str, name: str, header: str) -> Saved uses Env, Fs, Proc, Alloc
+// Every word the editor may offer in a file: the project's functions and types (another file's pub ones
+// only), the library as this vowc documents it, and Vow's keywords and effects.
+pub fn vocabulary(root: str, rel: str) -> List[Word] uses Env, Fs(read), Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    var out = list(Word);
+    for f in files(root) {
+        for w in file_words(try_read_file(path_of(root, f), ""), f == rel) { out.push(w); }
+    }
+    for w in doc_words(sh(vowc_cmd(s, "doc"))) { out.push(w); }
+    for w in language_words() { out.push(w); }
+    return out;
+}
+
+// What vowc says about a function as it is being edited, before it is saved.
+pub struct Draft { problems: List[Problem], text: str, }
+
+// A copy of the project with one function as the editor has it, in a folder beside the settings, so it can
+// be checked and fixed without touching the project. Returns the copied file's path.
+fn shadow(root: str, rel: str, name: str, whole: str) -> str uses Env, Fs, Alloc {
+    let dir = f"{settings_path()}-shadow/{text_hash(root)}";
+    let made = make_dir(dir);
+    for f in files(root) {
+        if folder_of(f) != "" { let sub = make_dir(path_of(dir, folder_of(f))); }
+        if f != rel { write_file(path_of(dir, f), read_file(path_of(root, f))); }
+    }
+    write_file(policy_path(dir), try_read_file(policy_path(root), ""));
+    let path = path_of(dir, rel);
+    write_file(path, put_fn(try_read_file(path_of(root, rel), ""), name, whole));
+    return path;
+}
+
+// vowc check's problems in a function as the editor has it, counted from its first line. Nothing is saved.
+pub fn check_draft(root: str, rel: str, name: str, whole: str) -> Draft uses Env, Fs, Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = shadow(root, rel, name, whole);
+    let start = put_fn_at(try_read_file(path_of(root, rel), ""), name);
+    let ps = draft_problems(sh(vowc_cmd(s, f"check {shell_quote(path)}")), path, start, lines(trim(whole)).len);
+    return Draft { problems: ps, text: whole, };
+}
+
+// The function with every fix vowc suggests applied, and what is left after. Nothing is saved.
+pub fn fix_draft(root: str, rel: str, name: str, whole: str) -> Draft uses Env, Fs, Proc, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let path = shadow(root, rel, name, whole);
+    let start = put_fn_at(try_read_file(path_of(root, rel), ""), name);
+    let ran = sh(vowc_cmd(s, f"fix {shell_quote(path)}"));
+    let fixed_text = read_file(path);
+    let ls = lines(fixed_text);
+    var n = lines(trim(whole)).len + (lines(fixed_text).len - lines(put_fn(try_read_file(path_of(root, rel), ""), name, whole)).len);
+    var out = list(str);
+    var i = start;
+    while i < start + n and i < ls.len { out.push(ls[i]); i += 1; }
+    let fixed = join(out, "\n");
+    let ps = draft_problems(sh(vowc_cmd(s, f"check {shell_quote(path)}")), path, start, n);
+    return Draft { problems: ps, text: fixed, };
+}
+
+// Puts a whole function (doc comment, header and body) back in its file, a new one when name is "", then
+// checks it; problems are counted from the function's first line.
+pub fn save_fn(root: str, rel: str, name: str, whole: str) -> Saved uses Env, Fs, Proc, Alloc
   requires safe_rel(rel)
 {
     let s = settings();
     let path = path_of(root, rel);
     let text = try_read_file(path, "");
-    var next = "";
-    if name == "" { next = add_header(text, header); }
-    else { next = put(text, name, trim(header), body_of(text, name)); }
-    write_file(path, next);
-    let ps = check_file(s, path);
+    let start = put_fn_at(text, name);
+    write_file(path, put_fn(text, name, whole));
+    let ps = draft_problems(sh(vowc_cmd(s, f"check {shell_quote(path)}")), path, start, lines(trim(whole)).len);
     return Saved { ok: not has_error(ps), problems: ps, };
 }
 

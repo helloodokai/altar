@@ -95,21 +95,66 @@ pub fn commit_message(power: List[str]) -> str
     return f"{name}: {what}, and {power.len - 1} more";
 }
 
-// The problems in `vowc check` output (one JSON object per line), errors and warnings alike.
-pub fn problems(out: str) -> List[Problem]
-  example problems("{\"severity\": \"error\", \"code\": \"E0540\", \"line\": 3, \"msg\": \"m\", \"fix\": \"f\"}")[0].code == "E0540"
+// The problems in `vowc check` output (one JSON object per line), errors and warnings alike, each once.
+pub fn problems(out: str) -> List[Problem] uses Alloc
+  example problems("{\"severity\": \"error\", \"code\": \"E0540\", \"line\": 3, \"msg\": \"m\"}")[0].code == "E0540"
   example problems("{\"severity\": \"error\", \"code\": \"E0540\", \"line\": 3, \"msg\": \"m\"}")[0].line == 3
   example problems("noise\n{\"severity\": \"error\", \"code\": \"E1\", \"line\": 1, \"msg\": \"m\"}").len == 1
+  example problems("{\"code\": \"E1\", \"line\": 1, \"msg\": \"m\"}\n{\"code\": \"E1\", \"line\": 1, \"msg\": \"m\"}").len == 1
+  example problems("{\"code\": \"E1\", \"line\": 1, \"msg\": \"m\", \"fix\": {\"kind\": \"rename\", \"old\": \"&&\", \"new\": \"and\"}}")[0].fix == "&& becomes and"
   example problems("").len == 0
 {
+    return draft_problems(out, "", 0, 0);
+}
+
+// The problems in `vowc check` output for a function being edited, which starts after line `start` of
+// `file` and runs `count` lines: those inside it get lines counted from its first line; the rest get line 0
+// and say where they are. With file "", every problem keeps its line.
+pub fn draft_problems(out: str, file: str, start: i64, count: i64) -> List[Problem] uses Alloc
+  example draft_problems("{\"code\": \"E1\", \"file\": \"/p/a.vow\", \"line\": 12, \"msg\": \"m\"}", "/p/a.vow", 10, 5)[0].line == 2
+  example draft_problems("{\"code\": \"E1\", \"file\": \"/p/a.vow\", \"line\": 3, \"msg\": \"m\"}", "/p/a.vow", 10, 5)[0].line == 0
+  example draft_problems("{\"code\": \"E1\", \"file\": \"/p/b.vow\", \"line\": 3, \"msg\": \"m\"}", "/p/a.vow", 10, 5)[0].msg == "b.vow line 3: m"
+{
     var ps = list(Problem);
+    var seen = map(str, bool);
     for l in lines(out) {
-        if starts_with(l, "{") and json_valid(l) {
-            ps.push(Problem { line: json_i64(l, "line", 0), code: json_str(l, "code", ""),
-                              msg: json_str(l, "msg", ""), fix: json_str(l, "fix", ""), });
+        if starts_with(l, "{") and json_valid(l) and not seen.has(l) {
+            seen.set(l, true);
+            var line = json_i64(l, "line", 0);
+            var msg = json_str(l, "msg", "");
+            let at = json_str(l, "file", "");
+            if file != "" and (at != file or line <= start or line > start + count) {
+                msg = f"{base_name(at)} line {line}: {msg}";
+                line = 0;
+            } else if file != "" {
+                line = line - start;
+            }
+            ps.push(Problem { line: line, code: json_str(l, "code", ""), msg: msg, fix: fix_words(l), });
         }
     }
     return ps;
+}
+
+// What the compiler's suggested fix in a problem would do, in a few words; "" if it has none.
+fn fix_words(l: str) -> str uses Alloc
+  example fix_words("{\"fix\": {\"kind\": \"insert_text\", \"text\": \"and 1 \"}}") == "insert and 1"
+  example fix_words("{\"fix\": {\"kind\": \"other\"}}") == "a fix"
+  example fix_words("{\"msg\": \"m\"}") == ""
+{
+    let kind = json_str(l, "fix.kind", "");
+    if kind == "" { return ""; }
+    if kind == "rename" { return f"{json_str(l, "fix.old", "")} becomes {json_str(l, "fix.new", "")}"; }
+    if kind == "insert_text" { return f"insert {trim(json_str(l, "fix.text", ""))}"; }
+    return "a fix";
+}
+
+// The last part of a path.
+fn base_name(path: str) -> str uses Alloc
+  example base_name("/p/q/b.vow") == "b.vow"
+  example base_name("b.vow") == "b.vow"
+{
+    let parts = split(path, "/");
+    return parts[parts.len - 1];
 }
 
 // Whether any problem is an error (a code starting with E).

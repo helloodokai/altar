@@ -204,3 +204,54 @@ pub fn fn_at_line(text: str, line: i64) -> str
     }
     return "";
 }
+
+// The text with one whole function (doc comment, header and body) put where the named one was, or added at
+// the end when name is "" or not found; the rest is kept as it was.
+pub fn put_fn(text: str, name: str, whole: str) -> str uses Alloc
+  example put_fn("fn a() {\n}\nfn b() {\n}\n", "a", "fn a() -> i64\n{\n    return 1;\n}") == "fn a() -> i64\n{\n    return 1;\n}\nfn b() {\n}\n"
+  example put_fn("fn a() {\n}\n", "", "fn b() {\n}") == "fn a() {\n}\n\nfn b() {\n}\n"
+  example put_fn("", "", "fn b() {\n}") == "fn b() {\n}\n"
+  example put_fn("x\n// one\nfn a() {\n}\n", "a", "// two\nfn a() {\n}") == "x\n// two\nfn a() {\n}\n"
+{
+    let w = trim(whole);
+    let p = find_part(text, name);
+    if name == "" or p.open < 0 {
+        if trim(text) == "" { return f"{w}\n"; }
+        var t = text;
+        if not ends_with(t, "\n") { t = f"{t}\n"; }
+        return f"{t}\n{w}\n";
+    }
+    let ls = lines(text);
+    let before = join_lines(ls, 0, p.first);
+    let after = join_lines(ls, p.last + 1, ls.len);
+    var out = "";
+    if before != "" { out = f"{before}\n"; }
+    out = f"{out}{w}\n";
+    if after != "" { out = f"{out}{after}\n"; }
+    return out;
+}
+
+// The line (counted from 0) where put_fn puts the function in the text it returns.
+pub fn put_fn_at(text: str, name: str) -> i64 uses Alloc
+  example put_fn_at("x\n// one\nfn a() {\n}\n", "a") == 1
+  example put_fn_at("fn a() {\n}\n", "") == 3
+  example put_fn_at("", "") == 0
+  example put_fn_at("fn a() {\n}", "zz") == 3
+{
+    let p = find_part(text, name);
+    if name != "" and p.open >= 0 { return p.first; }
+    if trim(text) == "" { return 0; }
+    var t = text;
+    if not ends_with(t, "\n") { t = f"{t}\n"; }
+    return lines(t).len + 1;
+}
+
+// One function's text as the editor shows it: its doc comment, header and body.
+pub fn fn_text(text: str, name: str) -> str uses Alloc
+  example fn_text("x\n// one\nfn a() {\n    y();\n}\nz\n", "a") == "// one\nfn a() {\n    y();\n}"
+  example fn_text("fn a() {\n}\n", "b") == ""
+{
+    let p = find_part(text, name);
+    if p.open < 0 { return ""; }
+    return join_lines(lines(text), p.first, p.last + 1);
+}
