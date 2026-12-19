@@ -312,7 +312,11 @@
       <label for="key">API key <span id="keystate"></span></label>
       <input class="field" id="key" type="password" placeholder="Kept in your system keychain" spellcheck="false">
     </div>
-    <p class="small" id="ollamanote" hidden>Runs on this computer through Ollama. No key, and nothing leaves your machine.</p>
+    <div id="addrbox" hidden>
+      <label for="oaddr">Address</label>
+      <input class="field" id="oaddr" placeholder="This computer (127.0.0.1:11434)" spellcheck="false" autocomplete="off">
+    </div>
+    <p class="small" id="ollamanote" hidden>Ollama, or any server that speaks its OpenAI-style API, on this computer or another, such as ubuntu-pc.local:8090. No key.</p>
     <label for="vowc">vowc</label>
     <input class="field" id="vowc" spellcheck="false">
     <div class="switch" id="record"><i></i><span>Keep every body that passes as training data</span></div>
@@ -802,7 +806,7 @@ function renderBench() {
   bench.fresh = false;
   for (const b of $("bprov").children) b.onclick = () => { bench.provider = b.dataset.p; bench.model = ""; renderBench(); };
   $("bmodel").oninput = (e) => { bench.model = e.target.value; };
-  vow.models(bench.provider).then(ms => { const dl = $("bmodels"); if (dl) dl.innerHTML = ms.map(m => `<option value="${esc(m)}">`).join(""); });
+  vow.models(bench.provider, S.ollama || "").then(ms => { const dl = $("bmodels"); if (dl) dl.innerHTML = ms.map(m => `<option value="${esc(m)}">`).join(""); });
   $("brun").onclick = () => bench.running ? (bench.stop = true) : runBench();
 }
 async function runBench() {
@@ -877,14 +881,14 @@ async function paintRecord() {
 }
 $("record").onclick = () => { rec = !rec; paintRecord(); };
 async function openSettings() {
-  prov = S.provider; $("mname").value = S.model; $("vowc").value = S.vowc; $("key").value = "";
+  prov = S.provider; $("mname").value = S.model; $("vowc").value = S.vowc; $("key").value = ""; $("oaddr").value = S.ollama || "";
   rec = S.record; paintRecord();
   await paintProv(); $("sheet").classList.add("on");
 }
 async function paintProv() {
   for (const b of $("prov").children) b.classList.toggle("on", b.dataset.p === prov);
   const k = await vow.keys(), has = prov === "openai" ? k.openai : prov === "ollama-cloud" ? k.ollama_cloud : k.anthropic;
-  $("keybox").hidden = prov === "ollama"; $("ollamanote").hidden = prov !== "ollama"; $("forget").hidden = prov === "ollama" || !has;
+  $("keybox").hidden = prov === "ollama"; $("ollamanote").hidden = prov !== "ollama"; $("addrbox").hidden = prov !== "ollama"; $("forget").hidden = prov === "ollama" || !has;
   $("keystate").textContent = has ? "· one is kept" : "";
   listModels();
 }
@@ -892,20 +896,21 @@ let found = [], asked = "";
 async function listModels() {
   const p = prov; asked = p;
   $("mlist").innerHTML = `<div class="none">Looking for models…</div>`;
-  const ms = await vow.models(p);
+  const ms = await vow.models(p, $("oaddr").value.trim());
   if (asked !== p) return;
   found = ms; paintModels();
 }
 function paintModels() {
   const q = $("mname").value.trim().toLowerCase();
   const shown = found.filter(m => !q || m.toLowerCase().includes(q) || m === $("mname").value);
-  const why = prov === "ollama" ? "No models found. Is Ollama running? Pull one with: ollama pull qwen3-coder"
+  const why = prov === "ollama" ? ($("oaddr").value.trim() ? "No models found at that address. Is the server running?" : "No models found. Is Ollama running? Pull one with: ollama pull qwen3-coder")
             : "Add a key and its models show here.";
   $("mlist").innerHTML = !found.length ? `<div class="none">${why}</div>`
     : (shown.length ? shown : found).map(m => `<button class="${m === $("mname").value ? "on" : ""}" data-m="${esc(m)}">${esc(m)}</button>`).join("");
   for (const b of $("mlist").querySelectorAll("[data-m]")) b.onclick = () => { $("mname").value = b.dataset.m; paintModels(); };
 }
 $("mname").oninput = paintModels;
+$("oaddr").onchange = listModels;
 $("key").onchange = async () => {
   if (!$("key").value.trim()) return;
   if (await vow.save_key(prov, $("key").value)) { $("key").value = ""; say("Key kept in the keychain."); paintProv(); }
@@ -916,7 +921,7 @@ $("cancel").onclick = () => $("sheet").classList.remove("on");
 $("forget").onclick = async () => { await vow.forget_key(prov); paintProv(); say("Key removed from the keychain."); };
 $("savecfg").onclick = async () => {
   if ($("key").value.trim() && !(await vow.save_key(prov, $("key").value))) { say("Couldn't keep the key in the keychain."); return; }
-  S = { ...S, provider: prov, model: $("mname").value.trim() || MODELS[prov], vowc: $("vowc").value.trim() || "vowc", record: rec };
+  S = { ...S, provider: prov, model: $("mname").value.trim() || MODELS[prov], vowc: $("vowc").value.trim() || "vowc", record: rec, ollama: $("oaddr").value.trim() };
   await vow.save_settings(S); paintModel(); paintKept(false); $("sheet").classList.remove("on");
 };
 /* ---- updates ---- */

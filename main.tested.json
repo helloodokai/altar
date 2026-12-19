@@ -2,7 +2,7 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "ea59549b0451ab51f74e550f0dea347a25803f582a4baeb2e40674683cfb8f61",
+  "main.vow": "ef28abe89ce2763d458f810b826fbcc5aac7824b6f2011c358ddc592efa9bc34",
   "parts.vow": "bd188adb07edae40a122e7a420880975e5949fabfc7a0595483586ccf9e2b06e",
   "reading.vow": "42c522d61e9ca15cd87c5c97079e4e87a6b8744f67a1e49d5283f2f5547f8adf",
   "update.vow": "091da5dece216b76a85c6b77b9f1a74177eb0fc3e4edcfd7ff38ca6224a6e400",
@@ -135,6 +135,18 @@
    ],
    "ensures": [],
    "examples": 0
+  },
+  "ollama_host": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "ollama_url": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
   },
   "fn_name": {
    "file": "parts.vow",
