@@ -243,6 +243,9 @@ fn ask_model(s: Settings, system: str, prompt: str) -> Reply uses Model, Alloc t
     let at = use_ollama(s);
     let t = chat_turn(chat_for(s, system, prompt), list(str));
     if t.stop == "error" { return Reply { ok: false, text: t.text, }; }
+    if t.stop == "max_tokens" and t.text.trim() == "" {
+        return Reply { ok: false, text: "The model ran out of room before it answered: its context is too small for this, or it thought for too long. Give it a longer context, or try again.", };
+    }
     return Reply { ok: true, text: t.text, };
 }
 
@@ -555,23 +558,27 @@ pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
 pub fn draft_project(want: str) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc {
     let s = settings();
     let g = guide("", s);
-    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Shapes that several functions share are fixed in the plan, not left to each body: every database table's CREATE TABLE goes in a pub const beside the function that opens the database (its columns are what every query uses), and every struct and union is declared once. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
+    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest; main only wires the parts together, so keep it short. A web app gives every route its own function that turns the request's text into the reply's text, and every page its own function that builds its HTML, pure wherever it can be, so each is small and has examples: a page takes the rows it shows, not the database, and only a function whose uses clause allows Db may touch it. A program that asks an AI model does it through the Model effect (ask, ask_system and the rest of the guide's model functions), never with Net to a model provider's host: its policy says allow Model, and no Net for it. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Shapes that several functions share are fixed in the plan, not left to each body: every database table's CREATE TABLE goes in a pub const beside the function that opens the database (its columns are what every query uses), and every struct and union is declared once. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
+    let was = think_briefly(s);
     var r = ask_model(s, system, want);
-    if not r.ok { return ProjectDraft { files: list(DraftFile), rules: list(Rule), words: list(str), problems: list(str), why: r.text, }; }
+    if not r.ok { let back = model_set("extra", was); return ProjectDraft { files: list(DraftFile), rules: list(Rule), words: list(str), problems: list(str), why: r.text, }; }
     var fs = draft_files(r.text);
-    var errs = plan_check(s, fs);
+    var policy = draft_policy(r.text);
+    var errs = plan_check(s, fs, policy);
     var round = 0;
     while errs.len > 0 and round < 2 {   // the contracts must compile before anyone reviews them
         round += 1;
         let again = ask_model(s, system, f"{want}\n\nYour plan:\n{r.text}\n\nvowc check found these errors in it:\n{join(errs, "\n")}\nFix the headers and reply with the whole plan again, every file and the policy.");
         if not again.ok or draft_files(again.text).len == 0 { break; }
         r = again;
-        fs = draft_files(r.text);
-        errs = plan_check(s, fs);
+        fs = merge_files(fs, draft_files(r.text));
+        if draft_policy(r.text) != "" { policy = draft_policy(r.text); }
+        errs = plan_check(s, fs, policy);
     }
+    let back = model_set("extra", was);
     var why = "";
     if fs.len == 0 { why = "The model sent back no files. Try again, or say more about what it should do."; }
-    var rules = parse_policy(draft_policy(r.text));
+    var rules = parse_policy(policy);
     if rules.len == 0 {   // no policy in the reply: start from what main says it uses
         for f in fs { if f.rel == "main.vow" { rules = uses_rules(header_of(f.text, "main")); } }
     }
@@ -580,9 +587,17 @@ pub fn draft_project(want: str) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc
     return ProjectDraft { files: fs, rules: rules, words: words, problems: errs, why: why, };
 }
 
-// vowc check's errors in a plan, written to a scratch folder of its own; [] when it compiles.
-fn plan_check(s: Settings, fs: List[DraftFile]) -> List[str] uses Env, Fs, Proc, Alloc {
-    var all = "";
+// A plan is made once per project, so an Ollama model may think a little before it answers: it catches a header
+// that could never be written (a page that takes the database but may not use it). The extra setting it replaced.
+fn think_briefly(s: Settings) -> str uses Model, Alloc {
+    let was = model_setting("extra");
+    if s.provider == "ollama" or s.provider == "ollama-cloud" { let set = model_set("extra", "{\"reasoning_effort\":\"low\"}"); }
+    return was;
+}
+
+// vowc check's errors in a plan and its policy, written to a scratch folder of its own; [] when it compiles.
+fn plan_check(s: Settings, fs: List[DraftFile], policy: str) -> List[str] uses Env, Fs, Proc, Alloc {
+    var all = policy;
     for f in fs { all = f"{all}{f.rel}\n{f.text}"; }
     let dir = f"{settings_path()}-plans/{text_hash(all)}";
     let made = make_dir(dir);
@@ -590,6 +605,7 @@ fn plan_check(s: Settings, fs: List[DraftFile]) -> List[str] uses Env, Fs, Proc,
         if folder_of(f.rel) != "" { let sub = make_dir(path_of(dir, folder_of(f.rel))); }
         write_file(path_of(dir, f.rel), f.text);
     }
+    if policy != "" { write_file(policy_path(dir), policy); }   // the plan is held to its own policy, as the project will be
     var seen = map(str, bool);
     var errs = list(str);
     for f in fs {
@@ -598,6 +614,13 @@ fn plan_check(s: Settings, fs: List[DraftFile]) -> List[str] uses Env, Fs, Proc,
         }
     }
     return errs;
+}
+
+// Where new projects go until the person picks somewhere else: a Vow folder in their home.
+pub fn default_parent() -> str uses Env, Alloc {
+    var home = env("HOME", "");
+    if home == "" { home = env("USERPROFILE", "."); }
+    return f"{home}/Vow";
 }
 
 // Where a new project should go.

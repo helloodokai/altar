@@ -51,6 +51,28 @@ pub fn draft_files(reply: str) -> List[DraftFile] uses Alloc
     return out;
 }
 
+// A plan with a fix-up reply laid over it: a file the reply sends again is replaced, a file it leaves out is
+// kept, and a new one is added. A model fixing two errors often sends back only the files it changed.
+pub fn merge_files(plan: List[DraftFile], fixed: List[DraftFile]) -> List[DraftFile] uses Alloc
+  example merge_files(list_of([DraftFile { rel: "main.vow", text: "a", }, DraftFile { rel: "b.vow", text: "b", }]), list_of([DraftFile { rel: "b.vow", text: "B", }])).len == 2
+  example merge_files(list_of([DraftFile { rel: "main.vow", text: "a", }, DraftFile { rel: "b.vow", text: "b", }]), list_of([DraftFile { rel: "b.vow", text: "B", }]))[1].text == "B"
+  example merge_files(list_of([DraftFile { rel: "main.vow", text: "a", }]), list_of([DraftFile { rel: "c.vow", text: "c", }]))[1].rel == "c.vow"
+  example merge_files(list(DraftFile), list(DraftFile)).len == 0
+{
+    var out = list(DraftFile);
+    for f in plan {
+        var t = f.text;
+        for g in fixed { if g.rel == f.rel { t = g.text; } }
+        out.push(DraftFile { rel: f.rel, text: t, });
+    }
+    for g in fixed {
+        var known = false;
+        for f in plan { if f.rel == g.rel { known = true; } }
+        if not known { out.push(g); }
+    }
+    return out;
+}
+
 // The policy block in a reply, or "" if there is none.
 pub fn draft_policy(reply: str) -> str uses Alloc
   example draft_policy("```vow main.vow\nfn main() {}\n```\n```policy\nallow Io;\n```") == "allow Io;\n"
