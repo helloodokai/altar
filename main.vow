@@ -853,7 +853,8 @@ fn hints(s: Settings, root: str, why: str) -> str uses Env, Proc, Fs(read), Allo
 
 // One body being written: everything the next try needs. A try that fails feeds its errors to the next.
 struct Writing { s: Settings, root: str, rel: str, path: str, name: str, header: str, context: str,
-                 record: bool, system: str, others: str, first: str, feedback: str, tries: i64, misses: List[Attempt], }
+                 record: bool, system: str, others: str, first: str, feedback: str, tries: i64, misses: List[Attempt],
+                 widened: str, }
 
 union Next { Again(Writing), Done(Written), }
 
@@ -868,7 +869,7 @@ fn begin(s: Settings, guide_text: str, root: str, rel: str, path: str, name: str
     }
     return Next.Again(Writing { s: s, root: root, rel: rel, path: path, name: name, header: header,
                            context: text, record: record, system: body_system(guide_text, s.model), others: others,
-                           first: first, feedback: first, tries: 0, misses: list(Attempt), });
+                           first: first, feedback: first, tries: 0, misses: list(Attempt), widened: "", });
 }
 
 // What the model is sent for the next try: the file around the function, its header, and what went wrong last time.
@@ -919,10 +920,21 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
     var ps = check_file(n.s, n.path);
     if has_error(ps) {
         let fixed = sh(vowc_cmd(n.s, f"fix {shell_quote(n.path)}"));
-        if header_of(read_file(n.path), n.name) != n.header {   // vowc fix widened the reviewed contract: that is the person's call
-            var need = "";
-            for p in ps { if p.code == "E0501" and need == "" { need = p.msg; } }
-            return give_up(n, n.tries, f"The body needs more than its header allows ({need}). If it should, add that to the header, then write it again.");
+        let now = header_of(read_file(n.path), n.name);
+        if now != n.header {
+            // vowc fix added effects the body's calls need. The policy is the boundary the person approved, and
+            // vowc check still holds the code to it, so a uses clause that grows inside it is kept and said;
+            // any other change to the reviewed contract is the person's call.
+            if without_uses(now) != without_uses(n.header) {
+                var need = "";
+                for p in ps { if p.code == "E0501" and need == "" { need = p.msg; } }
+                return give_up(n, n.tries, f"The body needs more than its header allows ({need}). If it should, add that to the header, then write it again.");
+            }
+            let more = added_uses(n.header, now);
+            if more != "" {
+                if n.widened == "" { n.widened = more; } else { n.widened = f"{n.widened}, {more}"; }
+            }
+            n.header = now;
         }
         ps = check_file(n.s, n.path);
     }
@@ -946,7 +958,9 @@ fn after(w: Writing, r: Reply) -> Next uses Fs, Proc, Alloc {
         n.feedback = f"{n.first}\n\nYour last body:\n```vow\n{body}\n```\nIt compiled but vowc test failed:\n{capped(failures_of(tested, n.name), 3000)}\nWrite it again.";
         return again(n);
     }
-    return Next.Done(Written { ok: true, tries: n.tries, why: "", misses: n.misses, });
+    var said = "";
+    if n.widened != "" { said = f"Its header now also uses {n.widened}: its body calls functions that need it, and the policy allows it."; }
+    return Next.Done(Written { ok: true, tries: n.tries, why: said, misses: n.misses, });
 }
 
 fn again(w: Writing) -> Next uses Fs, Alloc {

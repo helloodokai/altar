@@ -1094,7 +1094,7 @@ async function writeOne(name, inBatch) {
   busy = "";
   delete live[name];
   tries[name] = [...(w.misses || []).map(m => ({ ok: false, why: m.why, body: m.body })), ...(w.ok ? [{ ok: true }] : [])]; tries[name].fresh = true;
-  if (w.ok) { delete failed[name]; say(`${name}: passes check and test (${w.tries} ${w.tries === 1 ? "try" : "tries"}).`); paintKept(true); }
+  if (w.ok) { delete failed[name]; say(`${name}: passes check and test (${w.tries} ${w.tries === 1 ? "try" : "tries"}).${w.why ? " " + w.why : ""}`); paintKept(true); }
   else { failed[name] = w.why; say(`${name}: not written. ${(w.why || "").split("\n")[0]}`); }
   await loadFile();
   return w.ok;
