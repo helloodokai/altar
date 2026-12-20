@@ -285,6 +285,10 @@
   .diff .ddel { background: rgba(229,103,92,.08); color: var(--mute); text-decoration: line-through; text-decoration-color: rgba(229,103,92,.4); }
   .rvsum { display: flex; gap: 18px; color: var(--soft); margin-top: 4px; margin-bottom: 22px; font-size: 13px; }
   .rvsum b { color: var(--ink); font-weight: 500; }
+  .rv .flags { margin: 0 14px 10px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+  .rv .flags li { font-size: 12px; color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); padding: 2px 8px; }
+  .said { color: var(--soft); font-size: 14px; line-height: 1.5; margin: 4px 0 16px; }
+  select.since { font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 0 2px; cursor: pointer; }
 
   /* bench */
   .score { display: flex; align-items: baseline; gap: 14px; margin-top: 26px; margin-bottom: 18px; }
@@ -360,8 +364,9 @@ const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-c
 let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", ghost = null, git = null, hub = null, live = {};
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
 let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
-const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page";
-const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE].includes(sel);
+const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page", CHANGE = "@change";
+const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE, CHANGE].includes(sel);
+let ask = "", asking = false, cplan = null, since = "";   // the change request; what Review compares against ("" = the last commit)
 const isPage = (f) => f.startsWith("ui/");
 let pages = [], wantPage = "";   // the app's page files (ui/); what the person asked the page to do
 let marks = {}, nodes = [], run = null, hits = [], finding = "", whole = true, undoing = "";   // test results per function; the project's map; the running app
@@ -469,8 +474,8 @@ async function createProject() {
   say("Contracts committed. Now the bodies.");
   await writeProject();
 }
-async function writeProject() {
-  await vow.checkpoint(root, "Before the model wrote the bodies");
+async function writeProject(kept) {
+  if (!kept) await vow.checkpoint(root, "Before the model wrote the bodies");
   // main last; then one more pass, since a body can fail only because a function it calls wasn't written yet
   const order = [...files.filter(f => f !== "main.vow"), ...files.filter(f => f === "main.vow")];
   for (const pass of [1, 2]) for (const f of order) {
@@ -487,7 +492,8 @@ function layout() {
     <nav class="fns"><div id="filebox"><div class="label">files</div><div id="flist"></div></div>
       <div class="label">functions</div><div id="list"></div>
       <div class="navbtns">
-        <button class="add" id="describe"><span>✎</span> Describe <kbd>⌘K</kbd></button>
+        <button class="add" id="changeb"><span>→</span> Ask for a change <kbd>⌘K</kbd></button>
+        <button class="add" id="describe"><span>✎</span> Describe</button>
         <button class="add" id="add"><span>+</span> New header</button>
         <button class="add" id="newfile"><span>▢</span> New file</button>
         <button class="add" id="pol"><span>◇</span> Policy</button>
@@ -501,6 +507,7 @@ function layout() {
     <aside class="side" id="side"></aside></div>`;
   $("add").onclick = () => go("");
   $("describe").onclick = () => go(DESCRIBE);
+  $("changeb").onclick = () => go(CHANGE);
   $("pol").onclick = () => { pol = null; go(POLICY); };
   $("mapb").onclick = () => go(MAP);
   $("findb").onclick = () => go(FIND);
@@ -614,6 +621,7 @@ function renderMain() {
   if (sel === FIND) return renderFind();
   if (sel === HISTORY) return renderHistory();
   if (sel === PAGE) return renderPageFile();
+  if (sel === CHANGE) return renderChange();
   const f = current();
   const key = f ? f.name : "";
   const text = key in edits ? edits[key] : f ? `${f.header}\n${f.body}` : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1\n{\n    panic(\"not written yet\");\n}";
@@ -1219,25 +1227,106 @@ async function jump(b) {
 // What changed since the last commit, contracts first: a changed contract changes the agreement,
 // a changed body only has to keep it, and vowc's tests say whether it does.
 let rv = null;
-const KIND = { contract: "contract changed", body: "body rewritten", new: "new", removed: "removed" };
+const KIND = { contract: "contract changed", body: "body rewritten", new: "new", removed: "removed", page: "page changed" };
 const TESTS = { pass: "tests pass", fail: "tests fail", none: "no tests" };
 const diffHtml = (ls) => `<div class="diff">${ls.map(l => `<div class="${l.op === "+" ? "dadd" : l.op === "-" ? "ddel" : ""}">${esc(l.text) || " "}</div>`).join("")}</div>`;
-async function loadReview() { rv = null; renderReview(); rv = await vow.review(root).catch(() => []); if (mode === "review") renderReview(); }
+async function loadReview() {
+  rv = null; renderReview();
+  const choices = await sinceChoices();
+  if (!choices.some(c => c.id === since)) since = choices.length ? choices[0].id : "";
+  const list = choices.length ? await vow.review(root, since).catch(() => []) : [];
+  rv = { list, choices };
+  if (mode === "review") renderReview();
+}
+// One card per changed function, contract first, with what each changed contract means.
+function changeCards(list, written) {
+  const order = { contract: 0, new: 1, removed: 2, body: 3 };
+  const cs = [...list].sort((a, b) => (b.flags.length > 0) - (a.flags.length > 0) || order[a.change.kind] - order[b.change.kind]);
+  return cs.map(c => `<details class="rv"${c.change.kind !== "body" || c.tests === "fail" || c.flags.length ? " open" : ""}>
+      <summary><span>${esc(c.change.name)} <span class="rvfile">${esc(c.file)}</span></span><span class="rvkind k-${c.change.kind}">${c.change.kind === "body" && c.change.old_body.includes("not written yet") ? "body written" : c.change.kind === "contract" && unwrittenBody(c) && !written ? "contract changed, body to write" : KIND[c.change.kind]}</span>${written && c.change.kind !== "removed" && c.change.kind !== "page" && c.file !== "vow.policy" ? `<span class="rvt t-${c.tests}">${TESTS[c.tests]}</span>` : ""}</summary>
+      ${c.flags.length ? `<ul class="flags">${c.flags.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
+      ${c.may ? `<div class="may">May: ${esc(c.may)}</div>` : ""}
+      ${c.change.kind === "contract" || c.change.kind === "new" || c.change.kind === "removed" ? diffHtml(c.header_diff) : ""}
+      ${c.change.kind !== "removed" && c.file !== "vow.policy" && (written || !unwrittenBody(c)) ? diffHtml(c.change.kind === "page" ? c.body_diff.filter((l, i, a) => l.op !== " " || [-2, -1, 1, 2].some(d => a[i + d] && a[i + d].op !== " ")) : c.body_diff) : ""}
+    </details>`).join("");
+}
+const unwrittenBody = (c) => c.change.body.includes("not written yet");
+
+async function sinceChoices() {
+  const cps = await vow.checkpoints(root).catch(() => []);
+  return [...(git && git.repo ? [{ id: "", label: "the last commit" }] : []), ...cps.map(c => ({ id: c.id, label: `${c.label} · ${c.when}` }))];
+}
 function renderReview() {
   if (!rv) { $("main").innerHTML = `<h2 class="lead">What changed</h2><p class="sub">Reading the changes and running the tests…</p>`; return; }
-  const order = { contract: 0, new: 1, removed: 2, body: 3 };
-  const cs = [...rv].sort((a, b) => order[a.change.kind] - order[b.change.kind]);
-  const n = (k) => cs.filter(c => c.change.kind === k).length, fail = cs.filter(c => c.tests === "fail").length;
+  const cs = rv.list, n = (k) => cs.filter(c => c.change.kind === k).length, fail = cs.filter(c => c.tests === "fail").length;
+  const look = cs.reduce((a, c) => a + c.flags.length, 0);
+  const choice = rv.choices.find(c => c.id === since);
   $("main").innerHTML = `
-    <h2 class="lead">What changed since the last commit</h2>
-    <p class="sub">Contracts first: a changed contract changes what was agreed. A rewritten body only has to keep its contract, and the tests say whether it does.</p>
-    ${cs.length ? `<div class="rvsum"><span><b>${n("contract")}</b> contracts changed</span><span><b>${n("new")}</b> new</span><span><b>${n("body")}</b> bodies written or rewritten</span>${n("removed") ? `<span><b>${n("removed")}</b> removed</span>` : ""}<span style="color:var(--${fail ? "red" : "green"})">${fail ? `${fail} failing tests` : "every test passes"}</span></div>` : `<p class="sub">Nothing has changed since the last commit.</p>`}
-    ${cs.map(c => `<details class="rv"${c.change.kind !== "body" || c.tests === "fail" ? " open" : ""}>
-      <summary><span>${esc(c.change.name)} <span class="rvfile">${esc(c.file)}</span></span><span class="rvkind k-${c.change.kind}">${c.change.kind === "body" && c.change.old_body.includes("not written yet") ? "body written" : KIND[c.change.kind]}</span><span class="rvt t-${c.tests}">${c.change.kind === "removed" ? "" : TESTS[c.tests]}</span></summary>
-      ${c.may ? `<div class="may">May: ${esc(c.may)}</div>` : ""}
-      ${c.change.kind === "contract" || c.change.kind === "new" ? diffHtml(c.header_diff) : ""}
-      ${c.change.kind === "removed" ? diffHtml(c.header_diff) : diffHtml(c.body_diff)}
-    </details>`).join("")}`;
+    <h2 class="lead">What changed since <select class="since" id="since">${rv.choices.map(c => `<option value="${esc(c.id)}"${c.id === since ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select></h2>
+    <p class="sub">Contracts first: a changed contract changes what was agreed, so each one says what it now means. A rewritten body only has to keep its contract, and the tests say whether it does.</p>
+    ${!choice ? `<p class="sub">Nothing to compare with yet: make a commit, or ask for a change.</p>`
+    : cs.length ? `<div class="rvsum"><span style="color:var(--${look ? "amber" : "green"})">${look ? `<b>${look}</b> ${look === 1 ? "thing" : "things"} to look at` : "no contract got weaker"}</span><span><b>${n("contract")}</b> contracts changed</span><span><b>${n("new")}</b> new</span><span><b>${n("body")}</b> bodies</span>${n("removed") ? `<span><b>${n("removed")}</b> removed</span>` : ""}<span style="color:var(--${fail ? "red" : "green"})">${fail ? `${fail} failing tests` : "every test passes"}</span></div>${changeCards(cs, true)}`
+    : `<p class="sub">Nothing has changed since then.</p>`}`;
+  if ($("since")) $("since").onchange = (e) => { since = e.target.value; loadReview(); };
+}
+
+/* ---- change requests: the model plans contracts, the person reads them, then the bodies are written ---- */
+function renderChange() {
+  $("main").innerHTML = `
+    <h2 class="lead">What should change?</h2>
+    <p class="sub">Say it in plain words. The model plans the change as contracts: new functions, changed headers, anything it takes out. You read that first; only then are the bodies written, each against its contract.</p>
+    <textarea class="ask" id="ask" spellcheck="true" placeholder="Ignore blank scores, and show the highest score as well as the average.">${esc(ask)}</textarea>
+    <div class="acts"><button class="btn go${asking ? " busy" : ""}" id="plan">${asking ? "Planning the change…" : cplan ? "Plan it again" : "Plan the change"} <kbd>⌘↵</kbd></button><div class="grow"></div></div>
+    <div id="cplan">${asking ? `<div class="skeleton"></div><div class="skeleton" style="animation-delay:.2s"></div>` : cplan ? planHtml() : ""}</div>`;
+  const ta = $("ask"); ta.oninput = () => { ask = ta.value; };
+  if (!asking && !cplan) ta.focus();
+  ta.onkeydown = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); planChange(); } };
+  $("plan").onclick = planChange;
+  if ($("cmake")) $("cmake").onclick = makeChange;
+  if ($("cdrop")) $("cdrop").onclick = () => { cplan = null; renderChange(); };
+}
+function planHtml() {
+  const p = cplan, look = p.changes.reduce((a, c) => a + c.flags.length, 0);
+  if (!p.changes.length) return `<p class="sub">${esc(p.why || "No change came back.")}</p>`;
+  return `${p.why ? `<p class="said">${esc(p.why)}</p>` : ""}
+    <div class="rvsum"><span style="color:var(--${look ? "amber" : "green"})">${look ? `<b>${look}</b> ${look === 1 ? "thing" : "things"} to look at` : "no contract gets weaker"}</span><span><b>${p.changes.filter(c => c.change.kind === "new").length}</b> new</span><span><b>${p.changes.filter(c => c.change.kind === "contract").length}</b> changed</span><span><b>${p.changes.filter(c => c.change.kind === "removed").length}</b> removed</span></div>
+    ${changeCards(p.changes, false)}
+    ${p.problems.length ? `<div class="seclabel">vowc still finds these in the contracts</div>${p.problems.map(x => `<div class="prob">${esc(x)}</div>`).join("")}
+      <div class="acts"><div class="grow"></div><span class="sub">Contracts must compile before bodies are written. Plan it again, or say more.</span><button class="btn" id="cdrop">Drop it</button></div>`
+    : `${pages.length ? `<p class="sub">Then the page: once the bodies pass, the model updates ${esc(pages.find(f => /App\.[jt]sx$/.test(f)) || "the page")} to match.</p>` : ""}<div class="acts"><span class="fits">✓ The project compiles with these contracts.</span><div class="grow"></div><button class="btn" id="cdrop">Drop it</button><button class="btn go" id="cmake">Make the change and write the bodies</button></div>`}`;
+}
+async function planChange() {
+  if (!ask.trim() || asking) return;
+  asking = true; cplan = null; renderChange();
+  const t0 = Date.now(), tick = setInterval(() => { const b = $("plan"); if (b && asking) b.firstChild.textContent = `Planning the change… ${Math.round((Date.now() - t0) / 1000)}s `; }, 1000);
+  cplan = await vow.plan_change(root, ask.trim()).catch(e => ({ files: [], policy: "", changes: [], problems: [], why: String(e) }));
+  clearInterval(tick); asking = false;
+  if (sel === CHANGE) renderChange();
+}
+// After a change's bodies are written, the model brings the page up to date with it; saved only if vowc checks it.
+async function changePage(want) {
+  const rel = await vow.main_page(root).catch(() => "");
+  if (!rel) return;
+  say(`Now the page: ${rel}.`);
+  const text = await vow.read_page(root, rel);
+  const d = await vow.write_page(root, rel, `${want}\nChange only what this asks for; keep everything else the page does.`, text).catch(() => null);
+  if (!d || !d.text) { say("The model sent back no page change. Open the page and ask it there."); return; }
+  if (d.problems.some(x => x.code.startsWith("E"))) { edits["page:" + rel] = d.text; say(`The page change doesn't check yet: it's unsaved in ${rel}.`); return; }
+  const r = await vow.save_page(root, rel, d.text);
+  pages = await vow.page_files(root);
+  say(r.ok ? "Bodies and page done. Here's the change." : "Page saved, but vowc found problems in it.");
+}
+async function makeChange() {
+  const p = cplan, b = $("cmake"); b.disabled = true;
+  const id = await vow.checkpoint(root, `Before: ${ask.trim().slice(0, 80)}`);
+  if (!await vow.apply_plan(root, p).catch(() => false)) { say("Couldn't write the change."); b.disabled = false; return; }
+  const asked = ask.trim(); cplan = null; since = id;
+  files = await vow.files(root); renderCrumb();
+  say("Contracts in. Now the bodies.");
+  const want = asked; ask = "";
+  await writeProject(true);
+  await changePage(want);
+  setMode("review");
 }
 
 /* ---- bench ---- */
@@ -1411,7 +1500,7 @@ $("runb").onclick = () => run && run.running ? go(RUN) : runApp();   // every fi
 
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }
-  if ((e.metaKey || e.ctrlKey) && e.key === "k" && root) { e.preventDefault(); go(DESCRIBE); }
+  if ((e.metaKey || e.ctrlKey) && e.key === "k" && root) { e.preventDefault(); go(CHANGE); }
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "f" || e.key === "F") && root) { e.preventDefault(); go(FIND); }
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && mode === "write" && !page()) { const f = current(); if (f && f.unwritten) { e.preventDefault(); writeOne(f.name); } }
   const typing = /^(TEXTAREA|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
