@@ -2,6 +2,7 @@
 // (```vow path.vow) and one for the policy (```policy). Every function here is pure.
 
 import "reading";
+import "running";
 
 pub struct DraftFile { rel: str, text: str, }
 
@@ -45,6 +46,30 @@ pub fn draft_files(reply: str) -> List[DraftFile] uses Alloc
         if starts_with(info, "vow ") {
             let rel = trim(info[4..info.len]);
             if safe_rel(rel) { out.push(DraftFile { rel: rel, text: bs[i + 1], }); }
+        }
+        i += 2;
+    }
+    return out;
+}
+
+// The page files in a model's reply: one fenced block per file, its path after the language (```tsx ui/src/App.tsx).
+// Only paths a page may have are kept (page_rel): nothing outside ui/, nothing generated, nothing installed.
+pub fn page_blocks(reply: str) -> List[DraftFile] uses Alloc
+  example page_blocks("```tsx ui/src/App.tsx\nexport function App() {}\n```").len == 1
+  example page_blocks("```tsx ui/src/components/Score.tsx\nx\n```")[0].rel == "ui/src/components/Score.tsx"
+  example page_blocks("```tsx ui/dist/main.js\nx\n```").len == 0
+  example page_blocks("```vow main.vow\nfn main() {}\n```").len == 0
+  example page_blocks("```tsx\nx\n```").len == 0
+{
+    var out = list(DraftFile);
+    let bs = blocks(reply);
+    var i = 0;
+    while i + 1 < bs.len {
+        let info = bs[i];
+        let sp = find(info, " ");
+        if sp > 0 {
+            let rel = trim(info[sp + 1..info.len]);
+            if page_rel(rel) { out.push(DraftFile { rel: rel, text: bs[i + 1], }); }
         }
         i += 2;
     }

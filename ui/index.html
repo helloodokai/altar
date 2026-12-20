@@ -74,9 +74,12 @@
   .file .hint { margin-left: auto; }
   kbd { font: 11px var(--mono); color: var(--soft); border: 1px solid var(--faint); padding: 0 5px; }
   .ed { position: relative; font: 14px/1.75 var(--mono); }
-  .ed pre, .ed textarea { margin: 0; padding: 18px 20px; white-space: pre-wrap; word-wrap: break-word; tab-size: 4;
+  .ed pre, .ed textarea { margin: 0; padding: 18px 20px 18px 62px; white-space: pre-wrap; word-wrap: break-word; tab-size: 4;
     font: inherit; letter-spacing: 0; border: 0; }
   .ed pre { pointer-events: none; color: var(--ink); min-height: 120px; }
+  .ed .ln { position: relative; }
+  .ed .ln::before { content: attr(data-n); position: absolute; right: calc(100% + 16px); width: 40px; text-align: right;
+    color: var(--mute); opacity: .55; font-size: 12px; font-style: normal; }
   .ed textarea { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; outline: none; overflow: hidden;
     background: transparent; color: transparent; caret-color: var(--green); }
   .frame { background: var(--panel); border: 1px solid var(--line); transition: border-color .2s; }
@@ -288,6 +291,7 @@
   .rv .flags { margin: 0 14px 10px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
   .rv .flags li { font-size: 12px; color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); padding: 2px 8px; }
   .main > .icons { display: flex; align-items: flex-end; gap: 22px; margin-top: 4px; margin-bottom: 16px; min-height: 128px; }
+  .pwin { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 12px; cursor: default; }
   .icons .light { display: flex; align-items: flex-end; gap: 14px; background: #ececec; padding: 12px 14px; }
   .noicon { width: 128px; height: 128px; border: 1px dashed var(--line); display: grid; place-content: center; color: var(--mute); font-size: 12px; border-radius: 28px; }
   .ask.short { min-height: 56px; }
@@ -426,7 +430,7 @@ function welcome() {
 }
 
 /* ---- a new project: describe it, review the plan, then the bodies get written ---- */
-let plan = null, planning = false, pName = "", pParent = "", pWant = "";
+let plan = null, planning = false, pName = "", pParent = "", pWant = "", pWindow = true;
 async function newProject() {
   if (!pParent && S.root) pParent = S.root.replace(/[\\/][^\\/]+[\\/]?$/, "");
   if (!pParent) pParent = await vow.default_parent();
@@ -437,7 +441,8 @@ async function newProject() {
     <p class="sub">Say what it should do and for whom. The model plans the files and writes every function's contract: what it may touch, what it needs, what it promises, with examples. You review the plan; nothing is written until you create it. Then the model writes the bodies and vowc holds each one to its contract.</p>
     <textarea class="ask" id="pwant" spellcheck="true" placeholder="A command-line tool that reads a CSV of bank transactions and prints the total spent per month, in pounds.">${esc(pWant)}</textarea>
     <div class="acts"><input class="field" id="pname" placeholder="project-name" spellcheck="false" value="${esc(pName)}">
-      <button class="ghost" id="pwhere" title="${esc(pParent)}">${where()}</button><div class="grow"></div>
+      <button class="ghost" id="pwhere" title="${esc(pParent)}">${where()}</button>
+      <label class="pwin" title="A desktop app: its page calls main.vow's pub functions"><input type="checkbox" id="pwin"${pWindow ? " checked" : ""}> With a window</label><div class="grow"></div>
       <button class="btn" id="pback">Cancel</button>
       <button class="btn go${planning ? " busy" : ""}" id="pplan">${planning ? "Planning…" : plan ? "Plan again" : "Plan it"} <kbd>⌘↵</kbd></button></div>
     <div id="plan">${planWhy ? `<div class="prob">${esc(planWhy)}</div>` : ""}${planning ? `<div class="skeleton"></div><div class="skeleton" style="animation-delay:.2s"></div>` : plan ? renderPlan() : ""}</div></div>`;
@@ -445,6 +450,7 @@ async function newProject() {
   ta.onkeydown = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); makePlan(); } };
   $("pname").oninput = (e) => { pName = e.target.value.trim(); $("pwhere").innerHTML = where(); };
   $("pwhere").onclick = async () => { const r = await vow.choose_parent(); if (r) { pParent = r; newProject(); } };
+  $("pwin").onchange = (e) => { pWindow = e.target.checked; if (plan) { plan = null; newProject(); } };   // a plan is made for one or the other
   $("pback").onclick = () => { plan = null; if (root) load(root); else welcome(); };
   $("pplan").onclick = makePlan;
   if ($("pmake")) $("pmake").onclick = createProject;
@@ -458,14 +464,14 @@ function renderPlan() {
     ${plan.words.length ? `<ul class="pwords">${plan.words.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : `<div class="fits">Nothing outside itself: no files, network or programs.</div>`}
     ${plan.problems.length ? `<div class="seclabel">vowc still finds these in the contracts</div>${plan.problems.map(p => `<div class="prob">${esc(p)}</div>`).join("")}
       <div class="acts"><div class="grow"></div><span class="sub">Contracts must compile before bodies are written. Plan again, or say more.</span></div>`
-    : `<div class="acts"><span class="fits">✓ Every contract compiles.</span><div class="grow"></div><button class="btn go" id="pmake">Create it and write the bodies</button></div>`}`;
+    : `${pWindow ? `<p class="sub">Then the window: once the bodies pass, the model writes the page in parts, one component per file in ui/src/components, calling these pub functions.</p>` : ""}<div class="acts"><span class="fits">✓ Every contract compiles.</span><div class="grow"></div><button class="btn go" id="pmake">Create it and write the bodies</button></div>`}`;
 }
 let planWhy = "";
 async function makePlan() {
   if (!pWant.trim() || planning) return;
   planning = true; plan = null; planWhy = ""; newProject();
   const t0 = Date.now(), tick = setInterval(() => { const b = $("pplan"); if (b) b.firstChild.textContent = `Planning… ${Math.round((Date.now() - t0) / 1000)}s `; }, 1000);
-  const d = await vow.draft_project(pWant).catch(e => ({ files: [], why: String(e) }));
+  const d = await vow.draft_project(pWant, pWindow).catch(e => ({ files: [], why: String(e) }));
   clearInterval(tick); planning = false;
   if (!d.files.length) planWhy = d.why || "No plan came back. Check the model in the top bar.";
   else plan = d;
@@ -474,12 +480,14 @@ async function makePlan() {
 async function createProject() {
   if (!pParent) { say("Choose where the project goes first."); return; }
   if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(pName)) { say("Name it with letters, digits, - or _, starting with a letter."); $("pname").focus(); return; }
-  const r = await vow.create_project(pParent, pName, plan, pWant);
+  const r = await vow.create_project(pParent, pName, plan, pWant, pWindow);
   if (!r) { say("That folder already exists. Pick another name."); return; }
+  const want = pWant, window = pWindow;
   S.root = r; plan = null; pWant = ""; pName = "";
   await load(r);
   say("Contracts committed. Now the bodies.");
   await writeProject();
+  if (window) await writeUi(want);
 }
 async function writeProject(kept) {
   if (!kept) await vow.checkpoint(root, "Before the model wrote the bodies");
@@ -700,6 +708,18 @@ function renderMain() {
   };
 }
 
+// Highlighted lines as rows, each with its line number in the gutter (n of 0: none). A span that runs on past the
+// end of a line (a long string or comment) is closed there and opened again on the next, so each row stands alone.
+function rows(lines, n) {
+  let open = [];
+  return lines.map((l, i) => {
+    const before = open.join("");
+    for (const m of l.matchAll(/<span[^>]*>|<\/span>/g)) { if (m[0][1] === "/") open.pop(); else open.push(m[0]); }
+    const num = n(i);
+    return `<div class="ln" data-n="${num || ""}">${before}${l}${"</span>".repeat(open.length)}${l ? "" : "<br>"}</div>`;
+  }).join("");
+}
+
 function paint() {
   const ta = $("ta"), v = ta.value, ls = hl(v).split("\n");
   let r = -1, extra = 0;
@@ -707,10 +727,9 @@ function paint() {
     const g = ghost.text.split("\n").map(x => `<span class="sugg">${esc(x)}</span>`);
     r = v.slice(0, ghost.at).split("\n").length - 1; ls[r] += g[0]; ls.splice(r + 1, 0, ...g.slice(1)); extra = g.length - 1;
   }
-  $("hl").innerHTML = ls.map((l, i) => {
-    const n = i <= r ? i + 1 : i > r + extra ? i + 1 - extra : 0;   // the editor's line number; 0 on a suggested line
-    return n && bad.includes(n) ? `<span class="bad">${l}</span>` : l;
-  }).join("\n") + "\n";
+  const at = (i) => i <= r ? i + 1 : i > r + extra ? i + 1 - extra : 0;   // the editor's line number; 0 on a suggested line
+  const f = current(), off = f ? f.first - 1 : 0;                          // shown as the file's line numbers, as vowc gives them
+  $("hl").innerHTML = rows(ls.map((l, i) => at(i) && bad.includes(at(i)) ? `<span class="bad">${l}</span>` : l), (i) => at(i) && at(i) + off);
 }
 
 // Types the model's suggestion in, so ⌘Z takes it back out.
@@ -1014,7 +1033,7 @@ async function renderPageFile() {
 
 function paintPage() {
   const ta = $("ta"); if (!ta) return;
-  $("hl").innerHTML = hl(ta.value, JSKW).split("\n").map((l, i) => bad.includes(i + 1) ? `<span class="bad">${l}</span>` : l).join("\n") + "\n";
+  $("hl").innerHTML = rows(hl(ta.value, JSKW).split("\n").map((l, i) => bad.includes(i + 1) ? `<span class="bad">${l}</span>` : l), (i) => i + 1);
 }
 
 async function pageCheck() {
@@ -1401,17 +1420,17 @@ async function planChange() {
   if (sel === CHANGE) renderChange();
 }
 // After a change's bodies are written, the model brings the page up to date with it; saved only if vowc checks it.
-async function changePage(want) {
-  const rel = await vow.main_page(root).catch(() => "");
-  if (!rel) return;
-  say(`Now the page: ${rel}.`);
-  const text = await vow.read_page(root, rel);
-  const d = await vow.write_page(root, rel, `${want}\nChange only what this asks for; keep everything else the page does.`, text).catch(() => null);
-  if (!d || !d.text) { say("The model sent back no page change. Open the page and ask it there."); return; }
-  if (d.problems.some(x => x.code.startsWith("E"))) { edits["page:" + rel] = d.text; say(`The page change doesn't check yet: it's unsaved in ${rel}.`); return; }
-  const r = await vow.save_page(root, rel, d.text);
+// The model builds or updates the page in parts (a component per file in ui/src/components, App putting them
+// together), checked by vowc and tsc together, one round of fixes. Saved, with whatever vowc still says.
+async function writeUi(want) {
+  if (!pages.length && !(await vow.page_files(root)).length) return;
+  say("Now the page, in parts.");
+  const d = await vow.write_ui(root, want).catch(() => null);
+  if (!d || !d.files.length) { say("The model sent back no page. Open a page file and ask it there."); return; }
+  const r = await vow.save_ui(root, d.files);
   pages = await vow.page_files(root);
-  say(r.ok ? "Bodies and page done. Here's the change." : "Page saved, but vowc found problems in it.");
+  const names = d.files.map(f => f.rel.replace(/^ui\/(src\/)?/, "")).join(", ");
+  say(r.ok ? `Page written: ${names}.` : `Page written (${names}), but vowc still finds problems in it: open it to see them.`);
 }
 async function makeChange() {
   const p = cplan, b = $("cmake"); b.disabled = true;
@@ -1422,7 +1441,7 @@ async function makeChange() {
   say("Contracts in. Now the bodies.");
   const want = asked; ask = "";
   await writeProject(true);
-  await changePage(want);
+  await writeUi(`${want}\nChange only what this asks for; keep everything else the page does.`);
   setMode("review");
 }
 

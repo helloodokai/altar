@@ -339,6 +339,11 @@ pub fn read_page(root: str, rel: str) -> str uses Fs(read), Alloc {
 // A copy of the project with one page file as it is in the editor, sharing the project's node_modules, so
 // vowc can check it (and tsc type it) without the file being saved.
 fn page_shadow(root: str, rel: str, text: str) -> str uses Env, Fs, Proc, Alloc {
+    return pages_shadow(root, list_of([DraftFile { rel: rel, text: text, }]));
+}
+
+// The same, with several page files as drafted.
+fn pages_shadow(root: str, fs: List[DraftFile]) -> str uses Env, Fs, Proc, Alloc {
     let dir = f"{settings_path()}-pages/{text_hash(root)}";
     let made = make_dir(dir);
     for f in files(root) {
@@ -354,8 +359,10 @@ fn page_shadow(root: str, rel: str, text: str) -> str uses Env, Fs, Proc, Alloc 
         let m = make_dir(f"{dir}/{folder_of(f)}");
         write_file(f"{dir}/{f}", read_file(f"{root}/{f}"));
     }
-    let m = make_dir(f"{dir}/{folder_of(rel)}");
-    write_file(f"{dir}/{rel}", text);
+    for f in fs {
+        let m = make_dir(f"{dir}/{folder_of(f.rel)}");
+        write_file(f"{dir}/{f.rel}", f.text);
+    }
     if is_dir(f"{root}/ui/node_modules") and not is_dir(f"{dir}/ui/node_modules") {
         if on_windows() { let o = run(f"mklink /J \"{dir}\\ui\\node_modules\" \"{root}\\ui\\node_modules\""); }
         else { let o = run(f"ln -s {shell_quote(f"{root}/ui/node_modules")} {shell_quote(f"{dir}/ui/node_modules")}"); }
@@ -409,6 +416,62 @@ pub fn write_page(root: str, rel: str, want: str, text: str) -> Draft uses Env, 
     return Draft { problems: draft_problems(sh(f"cd {shell_quote(d2)} && {vowc_cmd(s, "check main.vow")}"), rel, 0, 1000000), text: out, };
 }
 
+// What the model drafted for the page, as files, and what vowc (and tsc) say about them together.
+pub struct PageDraft { files: List[DraftFile], problems: List[Problem], }
+
+// The model builds or changes the page in parts: one React component per file in ui/src/components, App.tsx only
+// putting them together, against the app's pub functions as vowc types them (ui/vow.d.ts). It sees every page
+// file and sends back only those it adds or changes; one round to fix what vowc finds. Nothing is written.
+pub fn write_ui(root: str, want: str) -> PageDraft uses Env, Fs, Proc, Model, Alloc {
+    let s = settings();
+    let none = list(DraftFile);
+    let dir = pages_shadow(root, none);
+    let first = sh(f"cd {shell_quote(dir)} && {vowc_cmd(s, "check main.vow")}");
+    let types = try_read_file(f"{dir}/ui/vow.d.ts", "");
+    var now = "";
+    for f in page_files(root) { now = f"{now}{f}:\n```\n{capped(read_file(f"{root}/{f}"), 5000)}\n```\n\n"; }
+    let system = "You write the page of a desktop app in React and TypeScript. The app's logic is Vow code; the page reaches it only through the global `vow` object declared in vow.d.ts, and every call returns a Promise. Use only what vow.d.ts declares, with the types it gives (Vow.Name for the app's structs); never fetch or reach anything else. Build the page in parts: one component per file in ui/src/components (Score.tsx exports function Score), each doing one thing and calling only the vow functions it needs, with its props typed; ui/src/App.tsx only imports the parts and lays them out. A new part of the page is a new file, not more of App. Keep the page plain, calm and usable: readable type, generous spacing, clear states for loading, empty and errors. Styles go in the <style> of ui/index.html (send it whole if you change it). The window follows the system's light or dark mode: use the system colours (Canvas, CanvasText, AccentColor, GrayText) or currentColor, never fixed text or background colours. Reply with one fenced block per file you add or change, its path after the language, like ```tsx ui/src/components/Score.tsx, each the whole file. Leave out files that stay the same.";
+    let ask = f"vow.d.ts (the app's functions, typed for the page):\n```ts\n{types}\n```\n\nThe page now:\n{now}What the person wants:\n{want}";
+    let r = ask_model(s, system, ask);
+    if not r.ok { return PageDraft { files: none, problems: list(Problem), }; }
+    var fs = page_blocks(r.text);
+    if fs.len == 0 { return PageDraft { files: none, problems: list(Problem), }; }
+    var ps = ui_problems(s, root, fs);
+    if has_error(ps) {
+        var said = "";
+        for p in ps { if starts_with(p.code, "E") { said = f"{said}{p.code} line {p.line}: {p.msg}\n"; } }
+        let again = ask_model(s, system, f"{ask}\n\nYou sent:\n{r.text}\n\nvowc check found these:\n{said}Fix them and send the files again.");
+        if again.ok and page_blocks(again.text).len > 0 {
+            fs = merge_files(fs, page_blocks(again.text));
+            ps = ui_problems(s, root, fs);
+        }
+    }
+    return PageDraft { files: fs, problems: ps, };
+}
+
+fn ui_problems(s: Settings, root: str, fs: List[DraftFile]) -> List[Problem] uses Env, Fs, Proc, Alloc {
+    let dir = pages_shadow(root, fs);
+    let out = sh(f"cd {shell_quote(dir)} && {vowc_cmd(s, "check main.vow")}");
+    var all = list(Problem);
+    for f in fs { for p in draft_problems(out, f.rel, 0, 1000000) { all.push(p); } }
+    return all;
+}
+
+// Saves drafted page files and checks the project with them.
+pub fn save_ui(root: str, fs: List[DraftFile]) -> Saved uses Env, Fs, Proc, Alloc {
+    let s = settings();
+    for f in fs {
+        if page_rel(f.rel) {
+            let m = make_dir(f"{root}/{folder_of(f.rel)}");
+            write_file(f"{root}/{f.rel}", f.text);
+        }
+    }
+    let out = sh(f"cd {shell_quote(root)} && {vowc_cmd(s, "check main.vow")}");
+    var ps = list(Problem);
+    for f in fs { for p in draft_problems(out, f.rel, 0, 1000000) { ps.push(p); } }
+    return Saved { ok: not has_error(ps), problems: ps, };
+}
+
 // Gives an app without a page one: the React and TypeScript starter vowc makes, with an empty App for the
 // model or the person to fill. Then npm installs its packages when npm is there. False if it has a ui/ already.
 pub fn add_page(root: str) -> bool uses Env, Fs, Proc, Alloc {
@@ -422,7 +485,7 @@ pub fn add_page(root: str) -> bool uses Env, Fs, Proc, Alloc {
     for f in list_of(["ui/index.html", "ui/package.json", "ui/tsconfig.json", "ui/.gitignore", "ui/src/main.tsx"]) {
         write_file(f"{root}/{f}", replace(read_file(f"{tmp}/app/{f}"), "app-ui", "page"));
     }
-    write_file(f"{root}/ui/src/App.tsx", "// The page. It reaches the app only through `vow`: the pub functions of main.vow, typed in ui/vow.d.ts.\n\nexport function App() {\n  return (\n    <main>\n      <h1>Hello</h1>\n    </main>\n  );\n}\n");
+    write_file(f"{root}/ui/src/App.tsx", "// The page. App only lays out its parts: one component per file in components/. They reach the app only\n// through `vow`: the pub functions of main.vow, typed in ui/vow.d.ts.\n\nexport function App() {\n  return (\n    <main>\n      <h1>Hello</h1>\n    </main>\n  );\n}\n");
     let i = npm_install(root);
     return true;
 }
@@ -954,10 +1017,12 @@ pub fn new_file(root: str, rel: str) -> str uses Fs, Alloc {
 
 // The model drafts a project: its files with every function's header, bodies left unwritten, and the
 // policy it should live inside. Nothing is written until the person creates it.
-pub fn draft_project(want: str) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc {
+pub fn draft_project(want: str, window: bool) -> ProjectDraft uses Env, Fs, Proc, Model, Alloc {
     let s = settings();
     let g = guide("", s);
-    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest; main only wires the parts together, so keep it short. A web app gives every route its own function that turns the request's text into the reply's text, and every page its own function that builds its HTML, pure wherever it can be, so each is small and has examples: a page takes the rows it shows, not the database, and only a function whose uses clause allows Db may touch it. A program that asks an AI model does it through the Model effect (ask, ask_system and the rest of the guide's model functions), never with Net to a model provider's host: its policy says allow Model, and no Net for it. vowc test cannot ask a model, so a function that asks one has no examples and does nothing but that call: the prompt it sends and the reading of the reply are pure functions of their own, with examples. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Shapes that several functions share are fixed in the plan, not left to each body: every database table's CREATE TABLE goes in a pub const beside the function that opens the database (its columns are what every query uses), every route's path is a pub const that both main and the pages that link or post to it use, with the method each form sends being the one main answers, and every struct and union is declared once. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.\n\nThe Vow guide:\n{g}";
+    var app = "";
+    if window { app = "\n\nThis is a desktop app with a window. Its page (React, in ui/, written after the bodies) reaches the program only through main.vow's pub functions, so they are the page's API: one for each thing the page shows or does, taking and returning plain values or structs (no mut, nothing the page can't send as JSON), each with examples. main.vow has no fn main: the window opens by itself and the app ends when it closes. Logic still goes in files of its own; main.vow's pub functions call it. Its policy needs nothing for the window itself."; }
+    let system = f"You design Vow projects. From what the person wants, plan the files and write the header of every function it needs: small and single-purpose, each with its doc comment, the fn line, its uses clause (only the effects it needs), and requires, ensures and at least two example clauses with the edge cases. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons (result == a + b, result == (x > 0)); never one that only bounds the result (result >= 0, result.contains(x)), because vowc test rejects those, and never one that builds text, concatenates or compares structs, because contracts may not allocate. Otherwise leave ensures out and let the examples pin the result. Don't write requires true or ensures true. Pure logic goes in its own files, away from main.vow, so it can be tested. main.vow holds fn main and imports the rest; main only wires the parts together, so keep it short. A web app gives every route its own function that turns the request's text into the reply's text, and every page its own function that builds its HTML, pure wherever it can be, so each is small and has examples: a page takes the rows it shows, not the database, and only a function whose uses clause allows Db may touch it. A program that asks an AI model does it through the Model effect (ask, ask_system and the rest of the guide's model functions), never with Net to a model provider's host: its policy says allow Model, and no Net for it. vowc test cannot ask a model, so a function that asks one has no examples and does nothing but that call: the prompt it sends and the reading of the reply are pure functions of their own, with examples. Give every body {{\n    panic(\"not written yet\");\n}}. Mark functions other files call with pub. Use the library for whatever it already does, by the names the guide gives: never write your own cryptography, hashing or encoding. Shapes that several functions share are fixed in the plan, not left to each body: every database table's CREATE TABLE goes in a pub const beside the function that opens the database (its columns are what every query uses), every route's path is a pub const that both main and the pages that link or post to it use, with the method each form sends being the one main answers, and every struct and union is declared once. Reply with one fenced block per file, its path after the language, like ```vow main.vow, then one ```policy block: the vow.policy lines (allow Io; allow Fs(read, \"data\"); allow Net(\"api.example.com\");) that allow only what the program needs.{app}\n\nThe Vow guide:\n{g}";
     let was = think_briefly(s);
     var r = ask_model(s, system, want);
     if not r.ok { let back = model_set("extra", was); return ProjectDraft { files: list(DraftFile), rules: list(Rule), words: list(str), problems: list(str), why: r.text, }; }
@@ -1262,7 +1327,7 @@ pub fn choose_parent() -> str uses Pick { return pick_folder("Where should the p
 
 // Makes the project folder with its files, policy and a first commit, and opens it. The folder, or "" if
 // it already exists or the name won't do.
-pub fn create_project(parent: str, name: str, draft: ProjectDraft, want: str) -> str uses Env, Fs, Proc, Alloc {
+pub fn create_project(parent: str, name: str, draft: ProjectDraft, want: str, window: bool) -> str uses Env, Fs, Proc, Alloc {
     if not project_name_ok(name) or parent == "" { return ""; }
     let root = f"{parent}/{name}";
     if file_exists(root) { return ""; }
@@ -1274,6 +1339,7 @@ pub fn create_project(parent: str, name: str, draft: ProjectDraft, want: str) ->
     write_file(policy_path(root), policy_text(draft.rules));
     var s = settings();
     write_file(f"{root}/AGENTS.md", guide("", s));   // so an agent that opens the project later knows Vow
+    if window { let paged = add_page(root); }       // the page's frame; the model fills it after the bodies
     let init = git(root, "init -q");
     let guided = git(root, "add AGENTS.md");
     let done = commit(root, f"Headers for {name}\n\n{want}");
