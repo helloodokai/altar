@@ -287,6 +287,12 @@
   .rvsum b { color: var(--ink); font-weight: 500; }
   .rv .flags { margin: 0 14px 10px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
   .rv .flags li { font-size: 12px; color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); padding: 2px 8px; }
+  .main > .icons { display: flex; align-items: flex-end; gap: 22px; margin-top: 4px; margin-bottom: 16px; min-height: 128px; }
+  .icons .light { display: flex; align-items: flex-end; gap: 14px; background: #ececec; padding: 12px 14px; }
+  .noicon { width: 128px; height: 128px; border: 1px dashed var(--line); display: grid; place-content: center; color: var(--mute); font-size: 12px; border-radius: 28px; }
+  .ask.short { min-height: 56px; }
+  .field.ver { width: 90px; margin-left: 8px; }
+  pre.log { white-space: pre-wrap; font-size: 12px; color: var(--soft); border: 1px solid var(--line); padding: 10px 12px; margin-top: 14px; }
   .said { color: var(--soft); font-size: 14px; line-height: 1.5; margin: 4px 0 16px; }
   select.since { font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 0 2px; cursor: pointer; }
 
@@ -364,8 +370,9 @@ const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-c
 let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", ghost = null, git = null, hub = null, live = {};
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
 let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
-const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page", CHANGE = "@change";
-const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE, CHANGE].includes(sel);
+const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page", CHANGE = "@change", SHIP = "@ship";
+const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE, CHANGE, SHIP].includes(sel);
+let ship = null, iconWant = "", iconDraft = "", iconPng = "", drawing = false, building = false, shipSaid = "", version = "1.0.0";
 let ask = "", asking = false, cplan = null, since = "";   // the change request; what Review compares against ("" = the last commit)
 const isPage = (f) => f.startsWith("ui/");
 let pages = [], wantPage = "";   // the app's page files (ui/); what the person asked the page to do
@@ -501,6 +508,7 @@ function layout() {
         <button class="add" id="findb"><span>⌕</span> Search <kbd>⌘⇧F</kbd></button>
         <button class="add" id="histb"><span>↺</span> Undo agent work</button>
         <button class="add" id="addpage" hidden><span>▭</span> Give it a window</button>
+        <button class="add" id="shipb"><span>↗</span> Ship it</button>
         <div class="row" id="nfbox" hidden><input class="field" id="nfname" placeholder="money.vow" spellcheck="false"></div>
       </div></nav>
     <main class="main" id="main"></main>
@@ -513,6 +521,7 @@ function layout() {
   $("findb").onclick = () => go(FIND);
   $("histb").onclick = () => go(HISTORY);
   $("addpage").onclick = addPage;
+  $("shipb").onclick = () => { ship = null; go(SHIP); };
   $("newfile").onclick = () => { $("nfbox").hidden = false; $("nfname").focus(); };
   $("nfname").onkeydown = async (e) => {
     if (e.key === "Escape") { $("nfbox").hidden = true; return; }
@@ -622,6 +631,7 @@ function renderMain() {
   if (sel === HISTORY) return renderHistory();
   if (sel === PAGE) return renderPageFile();
   if (sel === CHANGE) return renderChange();
+  if (sel === SHIP) return renderShip();
   const f = current();
   const key = f ? f.name : "";
   const text = key in edits ? edits[key] : f ? `${f.header}\n${f.body}` : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1\n{\n    panic(\"not written yet\");\n}";
@@ -1054,6 +1064,88 @@ async function addPage() {
   pages = await vow.page_files(root); file = pages.find(p => p.endsWith("App.tsx")) || pages[0]; sel = PAGE;
   renderCrumb(); await loadFile();
   say("A React page is in ui/. Say what it should do and the model writes it.");
+}
+
+/* ---- shipping: the icon, the release here, the release on GitHub ---- */
+// The icon as the app will have it: the SVG inside the Mac's rounded square, 1024 pixels, as a PNG data URL.
+function iconToPng(svg) {
+  return new Promise((ok) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = c.height = 1024;
+      const g = c.getContext("2d"), r = 185, x = 100, w = 824;
+      g.shadowColor = "rgba(0,0,0,.28)"; g.shadowBlur = 28; g.shadowOffsetY = 12;
+      g.beginPath(); g.roundRect(x, x, w, w, r); g.fillStyle = "#000"; g.fill();
+      g.shadowColor = "transparent"; g.save(); g.beginPath(); g.roundRect(x, x, w, w, r); g.clip();
+      g.drawImage(img, x, x, w, w); g.restore();
+      ok(c.toDataURL("image/png"));
+    };
+    img.onerror = () => ok("");
+    img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svg)));
+  });
+}
+async function loadShip() { ship = await vow.ship_view(root).catch(() => null); if (ship && ship.svg && !iconDraft) { iconDraft = ship.svg; iconPng = await iconToPng(ship.svg); } if (sel === SHIP) renderShip(); }
+function renderShip() {
+  if (!ship) { $("main").innerHTML = `<h2 class="lead">Ship it</h2><p class="sub">Looking at the project…</p>`; loadShip(); return; }
+  const here = navigator.platform.startsWith("Mac") ? "this Mac" : navigator.platform.startsWith("Win") ? "Windows" : "Linux";
+  const kept = iconDraft && iconDraft === ship.svg && ship.has_png;
+  $("main").innerHTML = `
+    <h2 class="lead">Ship <em>${esc(ship.name)}</em></h2>
+    <p class="sub">Give it an icon, build the release, and put it on GitHub for Mac, Windows and Linux.</p>
+    <div class="seclabel">The icon</div>
+    <div class="icons">${iconPng ? [128, 64, 32, 16].map(n => `<img src="${iconPng}" width="${n}" height="${n}" alt="">`).join("") + `<span class="light">${[64, 32].map(n => `<img src="${iconPng}" width="${n}" height="${n}" alt="">`).join("")}</span>`
+      : `<div class="noicon">${drawing ? "Drawing…" : "No icon yet"}</div>`}</div>
+    <textarea class="ask short" id="iconwant" spellcheck="true" placeholder="${iconDraft ? "What to change: warmer colours, a simpler shape…" : "What it should show, or leave it to the model"}">${esc(iconWant)}</textarea>
+    <div class="acts"><button class="btn${drawing ? " busy" : ""}" id="draw">${drawing ? "Drawing…" : iconDraft ? "Redraw it" : "Draw an icon"}</button>
+      ${iconDraft && iconDraft !== ship.svg ? `<button class="btn" id="iconback">${ship.svg ? "Back to the kept one" : "Start again"}</button>` : ""}<div class="grow"></div>
+      ${kept ? `<span class="fits">✓ This is the app's icon (icon.png)</span>` : iconPng ? `<button class="btn go" id="keepicon">Use this icon</button>` : ""}</div>
+    <div class="seclabel">The release, for ${here}</div>
+    <div class="acts"><button class="btn${building ? " busy" : ""}" id="build">${building ? "Building…" : ship.built ? "Build it again" : "Build the release"}</button>
+      ${ship.built ? `<span class="small" style="font-family:var(--mono)">${esc(ship.built.replace(root + "/", ""))}</span><div class="grow"></div><button class="btn" id="reveal">Show it</button>` : `<div class="grow"></div>`}</div>
+    ${here === "this Mac" ? `<p class="small">Signed for this Mac only: to hand it to other people it needs your Apple Developer ID and notarising.</p>` : ""}
+    <div class="seclabel">On GitHub, for Mac, Windows and Linux</div>
+    ${!ship.git || !ship.remote ? `<p class="sub">Put the project on GitHub first: Review, then Publish.</p>`
+    : !ship.workflow ? `<div class="acts"><span class="small">Adds a workflow that builds all three from a version tag and publishes them as a release.</span><div class="grow"></div><button class="btn" id="addwf">Add the release workflow</button></div>`
+    : `<div class="acts"><span class="small">Version</span><input class="field ver" id="ver" value="${esc(version)}" spellcheck="false"><div class="grow"></div><button class="btn go" id="release">Commit, tag v${esc(version)} and release</button></div>`}
+    ${shipSaid ? `<pre class="log">${esc(shipSaid)}</pre>` : ""}`;
+  const w = $("iconwant"); w.oninput = () => { iconWant = w.value; };
+  $("draw").onclick = drawIcon;
+  if ($("iconback")) $("iconback").onclick = async () => { iconDraft = ship.svg; iconPng = ship.svg ? await iconToPng(ship.svg) : ""; renderShip(); };
+  if ($("keepicon")) $("keepicon").onclick = keepIcon;
+  $("build").onclick = buildRelease;
+  if ($("reveal")) $("reveal").onclick = () => vow.reveal(ship.built);
+  if ($("addwf")) $("addwf").onclick = async () => { await vow.add_workflow(root); shipSaid = "Added .github/workflows/release.yml and VOW_REF. Releasing commits them."; await loadShip(); };
+  if ($("ver")) $("ver").oninput = (e) => { version = e.target.value.trim(); $("release").textContent = `Commit, tag v${version} and release`; };
+  if ($("release")) $("release").onclick = releaseIt;
+}
+async function drawIcon() {
+  if (drawing) return;
+  drawing = true; renderShip();
+  const svg = await vow.draw_icon(root, iconWant, iconDraft).catch(() => "");
+  drawing = false;
+  if (svg) { iconDraft = svg; iconPng = await iconToPng(svg); iconWant = ""; }
+  else say("The model sent back no icon. Try again, or say more.");
+  if (sel === SHIP) renderShip();
+}
+async function keepIcon() {
+  const png = iconPng.split(",")[1];
+  if (!await vow.save_icon(root, iconDraft, png).catch(() => false)) { say("Couldn't keep that icon."); return; }
+  say("Kept: icon.png is the app's icon from the next build.");
+  await loadShip();
+}
+async function buildRelease() {
+  if (building) return;
+  building = true; shipSaid = ""; renderShip();
+  const b = await vow.build_release(root).catch(e => ({ ok: false, path: "", log: String(e) }));
+  building = false; shipSaid = b.ok ? "" : b.log.trim().split("\n").slice(-12).join("\n");
+  say(b.ok ? "Built." : "The release didn't build.");
+  await loadShip();
+}
+async function releaseIt() {
+  if (!/^\d+(\.\d+)*$/.test(version)) { say("A version is numbers and dots, like 1.0.0."); return; }
+  const b = $("release"); b.disabled = true; b.textContent = "Releasing…";
+  shipSaid = await vow.release_on_github(root, version).catch(e => String(e));
+  await loadShip(); refreshGit();
 }
 
 /* ---- running the app ---- */

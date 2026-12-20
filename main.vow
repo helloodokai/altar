@@ -14,6 +14,7 @@ import "review";
 import "vocab";
 import "running";
 import "change";
+import "ship";
 
 // ollama: where Ollama, or any server that speaks its OpenAI-style API, answers; "" is this computer.
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, ollama: str, }
@@ -1123,6 +1124,121 @@ pub fn apply_plan(root: str, plan: ChangePlan) -> bool uses Fs, Alloc {
     }
     if plan.policy != "" { write_file(policy_path(root), plan.policy); }
     return true;
+}
+
+// ---- shipping: the icon and the release ---------------------------------------------
+
+// Where an app stands for shipping: its name, its icon (the SVG the model drew, and whether icon.png is made from
+// it), and what it needs for a release on GitHub.
+pub struct ShipView { name: str, svg: str, has_png: bool, git: bool, remote: bool, workflow: bool, built: str, }
+
+fn workflow_path(root: str) -> str uses Alloc { return f"{root}/.github/workflows/release.yml"; }
+
+fn release_dir(root: str) -> str uses Alloc { return f"{root}/release"; }
+
+pub fn ship_view(root: str) -> ShipView uses Fs(read), Proc, Alloc {
+    let name = app_name(root);
+    let g = git(root, "rev-parse --is-inside-work-tree");
+    let repo = last_status() == 0 and trim(g) == "true";
+    var remote = false;
+    if repo { remote = trim(git(root, "remote")) != ""; }
+    var built = "";
+    for f in dir_items(release_dir(root)) {
+        if starts_with(f, name) and not ends_with(f, ".dSYM") { built = f"{release_dir(root)}/{f}"; }
+    }
+    return ShipView { name: name, svg: try_read_file(f"{root}/icon.svg", ""), has_png: file_exists(f"{root}/icon.png"),
+                      git: repo, remote: remote, workflow: file_exists(workflow_path(root)), built: built, };
+}
+
+// The model draws the app's icon, or redraws the one it drew, as an SVG; "" when it sends back none that is only
+// a picture.
+pub fn draw_icon(root: str, want: str, svg: str) -> str uses Env, Fs(read), Model, Alloc {
+    let s = settings();
+    let name = app_name(root);
+    var about = "";
+    for f in files(root) {
+        if f == "main.vow" { about = capped(read_file(path_of(root, f)), 3000); }
+    }
+    let system = "You design app icons. Reply with one SVG, viewBox=\"0 0 1024 1024\", that fills the whole square with its own background (the system rounds the corners), with a single bold, simple shape that reads at 16 pixels as well as at 1024: no text, no fine detail, at most three colours, gradients only if gentle. Use only shapes, paths, groups and gradients: no images, links, scripts, styles or fonts. Reply with the SVG and nothing else.";
+    var ask = f"The app is called {name}. Its code begins:\n```vow\n{about}\n```\n\n";
+    if svg != "" { ask = f"{ask}The icon now:\n{svg}\n\nWhat to change: {want}"; }
+    else if trim(want) != "" { ask = f"{ask}What the icon should be: {want}"; }
+    else { ask = f"{ask}Draw an icon that says what the app is for."; }
+    let r = ask_model(s, system, ask);
+    if not r.ok { return ""; }
+    let out = svg_of(r.text);
+    if not safe_svg(out) { return ""; }
+    return out;
+}
+
+// Keeps the icon: icon.svg to draw from again, and icon.png, the 1024-pixel picture vowc builds into the app,
+// which the page rendered from it (base64).
+pub fn save_icon(root: str, svg: str, png64: str) -> bool uses Fs, Alloc {
+    if not safe_svg(svg) { return false; }
+    let png = base64_decode(png64);
+    if png.len < 8 or png[1..4] != "PNG" { return false; }
+    write_file(f"{root}/icon.svg", svg);
+    write_file(f"{root}/icon.png", png);
+    return true;
+}
+
+// What a release build did: the app or program it made (in the project's release folder) and what vowc said.
+pub struct Built { ok: bool, path: str, log: str, }
+
+// Builds the release of the app for this system: the page's packages first if it has any, then vowc's --release
+// build into release/, and on a Mac a zip of the app beside it, ready to hand over.
+pub fn build_release(root: str) -> Built uses Env, Fs, Proc, Alloc {
+    let s = settings();
+    let name = app_name(root);
+    let dir = release_dir(root);
+    let made = make_dir(dir);
+    var log = npm_install(root);
+    var out = f"{dir}/{name}";
+    var app = "";
+    if is_dir(f"{root}/ui") { app = " --app"; }
+    if on_windows() { out = f"{out}.exe"; }
+    else if app != "" and file_exists("/usr/bin/open") { out = f"{out}.app"; }
+    log = log + sh(f"cd {shell_quote(root)} && {vowc_cmd(s, f"build main.vow{app} --release -o {shell_quote(out)}")}");
+    if not file_exists(out) and not is_dir(out) { return Built { ok: false, path: "", log: log, }; }
+    if ends_with(out, ".app") {
+        log = log + sh(f"cd {shell_quote(dir)} && rm -f {shell_quote(f"{name}-mac.zip")} && ditto -c -k --keepParent {shell_quote(f"{name}.app")} {shell_quote(f"{name}-mac.zip")}");
+    }
+    return Built { ok: true, path: out, log: log, };
+}
+
+// Shows a built app in the system's file browser.
+pub fn reveal(path: str) -> bool uses Env, Fs(read), Proc, Alloc {
+    if on_windows() { let o = run(f"explorer /select,\"{path}\""); return true; }
+    if file_exists("/usr/bin/open") { let o = run(f"open -R {shell_quote(path)}"); return last_status() == 0; }
+    let o = run(f"xdg-open {shell_quote(folder_of(path))}");
+    return last_status() == 0;
+}
+
+// Adds the GitHub workflow that builds the app for macOS, Linux and Windows from a v* tag, pinned to the commit
+// of Vow that Altar builds with (VOW_REF; the newest Vow when that can't be told).
+pub fn add_workflow(root: str) -> bool uses Env, Fs, Proc, Alloc {
+    let s = settings();
+    var vowc = s.vowc;
+    if not contains(vowc, "/") and not contains(vowc, "\\") { vowc = trim(run(f"command -v {shell_quote(vowc)}")); }
+    var commit = trim(run(f"git -C {shell_quote(folder_of(folder_of(vowc)))} rev-parse HEAD 2>/dev/null"));
+    if last_status() != 0 or commit.len != 40 { commit = "main"; }
+    let m = make_dir(f"{root}/.github/workflows");
+    write_file(workflow_path(root), release_workflow(app_name(root), file_exists(f"{root}/ui/package.json")));
+    write_file(f"{root}/VOW_REF", f"{commit}\n");
+    var ignore = try_read_file(f"{root}/.gitignore", "");
+    if not contains(ignore, "release/") { write_file(f"{root}/.gitignore", f"{ignore}release/\n"); }
+    return true;
+}
+
+// Commits what is there, pushes it, then tags it v{version} and pushes the tag, which starts the release
+// workflow on GitHub; what git said.
+pub fn release_on_github(root: str, version: str) -> str uses Proc, Alloc
+  requires version_ok(version)
+{
+    var out = in_root(root, f"git add -A && git commit -q -m {shell_quote(f"Release {version}")} ; git push -q 2>&1");
+    out = out + in_root(root, f"git tag v{version} && git push -q origin v{version} 2>&1");
+    if last_status() != 0 { return f"{out}\nThe tag wasn't pushed."; }
+    return f"Tagged v{version} and pushed it: GitHub is building the release for macOS, Linux and Windows.";
 }
 
 // Where new projects go until the person picks somewhere else: a Vow folder in their home.

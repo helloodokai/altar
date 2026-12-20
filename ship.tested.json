@@ -1,0 +1,39 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "ship.vow": "0a35e5b76a7f41c743021a13355240a78e77179f32ab9c10ba2d5cc017818e5b"
+ },
+ "fns": {
+  "svg_of": {
+   "file": "ship.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "safe_svg": {
+   "file": "ship.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "app_name": {
+   "file": "ship.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "version_ok": {
+   "file": "ship.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "release_workflow": {
+   "file": "ship.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  }
+ }
+}
