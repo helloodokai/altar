@@ -372,7 +372,7 @@ let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removi
 let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
 const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page", CHANGE = "@change", SHIP = "@ship";
 const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE, CHANGE, SHIP].includes(sel);
-let ship = null, iconWant = "", iconDraft = "", iconPng = "", drawing = false, building = false, shipSaid = "", version = "1.0.0";
+let ship = null, iconWant = "", iconDraft = "", iconPng = "", drawing = false, building = false, shipSaid = "", version = "1.0.0", wfAt = 0;
 let ask = "", asking = false, cplan = null, since = "";   // the change request; what Review compares against ("" = the last commit)
 const isPage = (f) => f.startsWith("ui/");
 let pages = [], wantPage = "";   // the app's page files (ui/); what the person asked the page to do
@@ -1114,9 +1114,14 @@ function renderShip() {
   if ($("keepicon")) $("keepicon").onclick = keepIcon;
   $("build").onclick = buildRelease;
   if ($("reveal")) $("reveal").onclick = () => vow.reveal(ship.built);
-  if ($("addwf")) $("addwf").onclick = async () => { await vow.add_workflow(root); shipSaid = "Added .github/workflows/release.yml and VOW_REF. Releasing commits them."; await loadShip(); };
+  if ($("addwf")) $("addwf").onclick = async () => { await vow.add_workflow(root); shipSaid = "Added .github/workflows/release.yml and VOW_REF. Releasing commits them."; wfAt = Date.now(); await loadShip(); };
   if ($("ver")) $("ver").oninput = (e) => { version = e.target.value.trim(); $("release").textContent = `Commit, tag v${version} and release`; };
-  if ($("release")) $("release").onclick = releaseIt;
+  if ($("release")) {
+    // It appears where "Add the release workflow" was: a second click there must not release.
+    const b = $("release"), wait = wfAt + 1500 - Date.now();
+    if (wait > 0) { b.disabled = true; setTimeout(() => { if ($("release") === b) b.disabled = false; }, wait); }
+    b.onclick = releaseIt;
+  }
 }
 async function drawIcon() {
   if (drawing) return;
