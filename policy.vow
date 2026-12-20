@@ -254,3 +254,37 @@ pub fn uses_rules(header: str) -> List[Rule] uses Alloc
     }
     return out;
 }
+
+// A header with its uses clause taken out, to tell whether two headers differ only in what they use.
+pub fn without_uses(header: str) -> str uses Alloc
+  example without_uses("fn f() -> str uses Net(\"a.com\"), Alloc\n  example f() == \"\"") == "fn f() -> str\n  example f() == \"\""
+  example without_uses("fn f() uses Rand {") == "fn f() {"
+  example without_uses("fn f() -> i64") == "fn f() -> i64"
+{
+    let at = header.find(" uses ");
+    if at < 0 { return header[0..header.len]; }
+    var end = header.len;
+    for stop in list_of(["\n", " {", " timeout ", " retries "]) {
+        let s = header[at + 6..header.len].find(stop);
+        if s >= 0 and at + 6 + s < end { end = at + 6 + s; }
+    }
+    return f"{header[0..at]}{header[end..header.len]}";
+}
+
+// The effects new uses that old doesn't, as they are written: "Rand, Clock". "" when it uses nothing more.
+pub fn added_uses(old: str, new: str) -> str uses Alloc
+  example added_uses("fn f() uses Secret", "fn f() uses Secret, Rand") == "Rand"
+  example added_uses("fn f()", "fn f() uses Net(\"a.com\"), Clock") == "Net(\"a.com\"), Clock"
+  example added_uses("fn f() uses Rand", "fn f() uses Rand") == ""
+{
+    var out = list(str);
+    let had = uses_rules(old);
+    for r in uses_rules(new) {
+        var seen = false;
+        for h in had { if h.effect == r.effect and h.scope == r.scope { seen = true; } }
+        if not seen {
+            if r.scope == "" { out.push(r.effect); } else { out.push(f"{r.effect}({r.scope})"); }
+        }
+    }
+    return join(out, ", ");
+}
