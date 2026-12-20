@@ -43,7 +43,57 @@
   @keyframes breathe { 50% { opacity: .45; } }
 
   /* columns */
-  .cols { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; min-height: 0; }
+  .cols { --l: 220px; --r: 300px; position: relative; display: grid; min-height: 0;
+    grid-template-columns: var(--l) minmax(0, 1fr) var(--r); transition: grid-template-columns .24s cubic-bezier(.2, .7, .2, 1); }
+  .cols.drag { transition: none; cursor: col-resize; }
+  .cols.drag * { cursor: col-resize !important; }
+  .fns, .side { min-width: 0; transition: opacity .18s ease; }
+  .cols.nol .fns, .cols.nor .side { opacity: 0; pointer-events: none; border-color: transparent; }
+  /* a pane's edge: drag to size it, drag it shut, double-click for the usual size */
+  .grip { position: absolute; top: 0; bottom: 0; width: 9px; z-index: 5; cursor: col-resize; touch-action: none; }
+  .grip.l { left: calc(var(--l) - 5px); } .grip.r { right: calc(var(--r) - 4px); }
+  .cols:not(.drag) .grip { transition: left .24s cubic-bezier(.2, .7, .2, 1), right .24s cubic-bezier(.2, .7, .2, 1); }
+  .grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent;
+    transition: background .15s ease .12s; }
+  .grip:hover::after, .grip.on::after { background: var(--green); }
+  .grip.on::after { transition-delay: 0s; }
+  /* the pane toggles in the top bar */
+  .panes { display: flex; gap: 2px; }
+  .panes button { width: 26px; height: 22px; display: grid; place-items: center; color: var(--mute); transition: color .15s; }
+  .panes button:hover { color: var(--ink); } .panes button.on { color: var(--soft); }
+  .panes svg { width: 15px; height: 13px; }
+  .panes rect { fill: none; stroke: currentColor; stroke-width: 1.2; } .panes .fill { fill: currentColor; stroke: none; opacity: .0; transition: opacity .15s; }
+  .panes button.on .fill { opacity: .55; }
+  /* sections of the left pane fold */
+  .fold { display: flex; align-items: center; gap: 6px; width: calc(100% - 36px); cursor: pointer; }
+  .fold::before { content: "›"; display: inline-block; width: 8px; transition: transform .18s ease; transform: rotate(90deg); }
+  .fold.shut::before { transform: rotate(0deg); }
+  .fold:hover { color: var(--soft); }
+  .foldbox { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s ease, opacity .2s ease; }
+  .foldbox > div { overflow: hidden; min-height: 0; }
+  .foldbox.shut { grid-template-rows: 0fr; opacity: 0; }
+  /* go to anything: ⌘P */
+  .pal { position: fixed; inset: 0; z-index: 50; display: grid; justify-items: center; align-items: start; padding-top: 14vh;
+    background: rgba(5,7,6,.45); opacity: 0; pointer-events: none; transition: opacity .14s ease; }
+  .pal.on { opacity: 1; pointer-events: auto; }
+  .pal .box { width: min(560px, 90vw); background: var(--panel); border: 1px solid var(--faint); box-shadow: 0 24px 60px rgba(0,0,0,.5);
+    transform: translateY(-6px) scale(.985); transition: transform .16s cubic-bezier(.2, .7, .2, 1); }
+  .pal.on .box { transform: none; }
+  .pal input { width: 100%; padding: 14px 16px; background: transparent; border: 0; border-bottom: 1px solid var(--line); outline: none; font-size: 14px; }
+  .pal ul { list-style: none; margin: 0; padding: 6px 0; max-height: 46vh; overflow-y: auto; }
+  .pal li { display: flex; align-items: center; gap: 10px; padding: 7px 16px; color: var(--soft); cursor: pointer; }
+  .pal li .k { width: 16px; color: var(--mute); text-align: center; flex: none; }
+  .pal li .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pal li .t.code { font-family: var(--mono); font-size: 12.5px; }
+  .pal li .w { color: var(--mute); font-size: 11.5px; }
+  .pal li.on { background: var(--raise); color: var(--ink); box-shadow: inset 2px 0 var(--green); }
+  .pal .none { padding: 12px 16px; color: var(--mute); }
+  /* quiet scrollbars, clear focus */
+  ::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border: 3px solid transparent; background-clip: padding-box; border-radius: 9px; }
+  :hover::-webkit-scrollbar-thumb { background-color: var(--faint); }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--mute); }
+  button:focus-visible, .fn:focus-visible { outline: 1px solid var(--green); outline-offset: -1px; }
   .fns { border-right: 1px solid var(--line); overflow-y: auto; padding: 14px 0; }
   .label { font-size: 11px; color: var(--mute); letter-spacing: .08em; text-transform: lowercase; margin: 0 18px 8px; }
   .fn { display: flex; align-items: center; gap: 10px; padding: 6px 18px; color: var(--soft); font-family: var(--mono);
@@ -333,11 +383,16 @@
   <div class="modes" id="modes" data-vow-nodrag hidden><button data-m="write" class="on">Write</button><button data-m="review">Review</button><button data-m="bench">Bench</button></div>
   <button class="pill" id="runb" data-vow-nodrag hidden>▶ Run</button>
   <button class="pill" id="model" data-vow-nodrag></button>
+  <div class="panes" id="panes" data-vow-nodrag hidden>
+    <button id="paneL" title="Show or hide the left pane (⌘B)"><svg viewBox="0 0 15 13"><rect x=".6" y=".6" width="13.8" height="11.8"/><rect class="fill" x="1.4" y="1.4" width="3.6" height="10.2"/><rect x="5.6" y=".6" width="0" height="11.8"/></svg></button>
+    <button id="paneR" title="Show or hide the right pane (⌥⌘B)"><svg viewBox="0 0 15 13"><rect x=".6" y=".6" width="13.8" height="11.8"/><rect class="fill" x="10" y="1.4" width="3.6" height="10.2"/><rect x="9.4" y=".6" width="0" height="11.8"/></svg></button>
+  </div>
   <button class="btn go" id="write" data-vow-nodrag hidden>Write the bodies</button>
 </div>
 
 <div class="prog" id="prog"><i></i></div>
 <div id="stage"></div>
+<div class="pal" id="pal"><div class="box"><input id="palq" placeholder="Go to a function, a file or an action" spellcheck="false"><ul id="pall"></ul></div></div>
 
 <div class="sheet" id="sheet">
   <div class="card">
@@ -502,10 +557,107 @@ async function writeProject(kept) {
   say(left ? `${left} left unwritten: open them to see why. Then review the change and commit it.` : "Every body written and passing. Review the change, then commit it.");
 }
 
+// ---- the panes: sized by dragging their edges, shut by dragging them closed, ⌘B, ⌥⌘B or the top bar --------
+const PANE = { l: { def: 220, min: 170, max: 440 }, r: { def: 300, min: 240, max: 560 } };
+// Kept in a file beside the settings (the window's own storage does not last between launches).
+let UI = {};
+let P = { l: 220, r: 300, lo: true, ro: true }, folds = {};
+async function loadUi() {
+  try { UI = JSON.parse(await vow.ui_state()) || {}; } catch { UI = {}; }
+  P = { ...P, ...(UI.panes || {}) }; folds = UI.folds || {};
+}
+let uiSaving = 0;
+function remember(key, value) {
+  UI[key] = value;
+  clearTimeout(uiSaving); uiSaving = setTimeout(() => vow.save_ui_state(JSON.stringify(UI)).catch(() => {}), 250);
+}
+
+function paintPanes() {
+  const c = document.querySelector(".cols"); if (!c) return;
+  c.style.setProperty("--l", P.lo ? P.l + "px" : "0px");
+  c.style.setProperty("--r", P.ro ? P.r + "px" : "0px");
+  c.classList.toggle("nol", !P.lo); c.classList.toggle("nor", !P.ro);
+  $("paneL").classList.toggle("on", P.lo); $("paneR").classList.toggle("on", P.ro);
+}
+function togglePane(k) { P[k + "o"] = !P[k + "o"]; remember("panes", P); paintPanes(); }
+
+function panes() {
+  $("panes").hidden = false;
+  paintPanes();
+  for (const g of document.querySelectorAll(".grip")) {
+    const k = g.dataset.g;
+    g.ondblclick = () => { P[k] = PANE[k].def; P[k + "o"] = true; remember("panes", P); paintPanes(); };
+    g.onpointerdown = (e) => {
+      const c = g.parentElement, box = c.getBoundingClientRect();
+      g.setPointerCapture(e.pointerId); g.classList.add("on"); c.classList.add("drag");
+      g.onpointermove = (m) => {
+        const w = k === "l" ? m.clientX - box.left : box.right - m.clientX;
+        const room = box.width - 420 - (k === "l" ? (P.ro ? P.r : 0) : (P.lo ? P.l : 0));   // the middle keeps 420px
+        if (w < PANE[k].min * 0.6) P[k + "o"] = false;                                           // dragged shut
+        else { P[k + "o"] = true; P[k] = Math.round(Math.max(PANE[k].min, Math.min(PANE[k].max, room, w))); }
+        paintPanes();
+      };
+      g.onpointerup = () => { g.onpointermove = null; g.classList.remove("on"); c.classList.remove("drag"); remember("panes", P); };
+    };
+  }
+  for (const b of document.querySelectorAll(".fold")) {
+    const k = b.dataset.fold, box = document.querySelector(`[data-box="${k}"]`);
+    const set = () => { b.classList.toggle("shut", !!folds[k]); box.classList.toggle("shut", !!folds[k]); };
+    b.onclick = () => { folds[k] = !folds[k]; remember("folds", folds); set(); };
+    set();
+  }
+}
+$("paneL").onclick = () => togglePane("l");
+$("paneR").onclick = () => togglePane("r");
+
+// ---- go to anything: functions, files and actions, by a few letters ----------------------------------------
+let palItems = [], palAt = 0;
+function palAll() {
+  const out = [];
+  for (const f of fns) out.push({ k: "ƒ", t: f.name, code: true, w: f.unwritten ? "unwritten" : "", go: () => go(f.name) });
+  for (const el of document.querySelectorAll("#flist .fn")) out.push({ k: "▢", t: el.textContent.trim(), code: true, w: "file", go: () => el.click() });
+  for (const el of document.querySelectorAll(".navbtns .add")) if (!el.hidden) {
+    const t = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();   // the words, not the icon or the shortcut
+    out.push({ k: el.querySelector("span") ? el.querySelector("span").textContent : "·", t, w: "", go: () => el.click() });
+  }
+  return out;
+}
+// Letters in order, earlier and closer matches first; "" keeps the list as it is.
+function palScore(q, t) {
+  if (!q) return 1;
+  const s = t.toLowerCase(); let at = -1, score = 0;
+  for (const ch of q.toLowerCase()) { const i = s.indexOf(ch, at + 1); if (i < 0) return 0; score += i === at + 1 ? 3 : 1; at = i; }
+  return score + (s.startsWith(q.toLowerCase()) ? 10 : 0) - s.length / 100;
+}
+function palPaint() {
+  const q = $("palq").value.trim();
+  palItems = palAll().map(x => ({ ...x, s: palScore(q, x.t) })).filter(x => x.s > 0).sort((a, b) => q ? b.s - a.s : 0).slice(0, 60);
+  palAt = Math.min(palAt, Math.max(0, palItems.length - 1));
+  $("pall").innerHTML = palItems.length ? palItems.map((x, i) =>
+    `<li data-i="${i}" class="${i === palAt ? "on" : ""}"><span class="k">${esc(x.k)}</span><span class="t${x.code ? " code" : ""}">${esc(x.t)}</span><span class="w">${esc(x.w)}</span></li>`).join("")
+    : `<div class="none">Nothing matches.</div>`;
+  const on = $("pall").querySelector("li.on"); if (on) on.scrollIntoView({ block: "nearest" });
+  for (const li of $("pall").querySelectorAll("li")) {
+    li.onmousemove = () => { if (palAt !== +li.dataset.i) { palAt = +li.dataset.i; palPaint(); } };
+    li.onclick = () => palGo(+li.dataset.i);
+  }
+}
+function palOpen() { if (!root) return; $("palq").value = ""; palAt = 0; palPaint(); $("pal").classList.add("on"); setTimeout(() => $("palq").focus(), 0); }
+function palClose() { $("pal").classList.remove("on"); }
+function palGo(i) { const x = palItems[i]; palClose(); if (x) x.go(); }
+$("palq").oninput = () => { palAt = 0; palPaint(); };
+$("palq").onkeydown = (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); palAt = (palAt + (e.key === "ArrowDown" ? 1 : -1) + palItems.length) % Math.max(1, palItems.length); palPaint(); }
+  if (e.key === "Enter") { e.preventDefault(); palGo(palAt); }
+  if (e.key === "Escape") { e.preventDefault(); palClose(); }
+};
+$("pal").onclick = (e) => { if (e.target === $("pal")) palClose(); };
+
 function layout() {
   $("stage").innerHTML = `<div class="cols" style="height:100%">
-    <nav class="fns"><div id="filebox"><div class="label">files</div><div id="flist"></div></div>
-      <div class="label">functions</div><div id="list"></div>
+    <nav class="fns"><div id="filebox"><button class="label fold" data-fold="files">files</button><div class="foldbox" data-box="files"><div id="flist"></div></div></div>
+      <button class="label fold" data-fold="functions">functions</button><div class="foldbox" data-box="functions"><div id="list"></div></div>
+      <button class="label fold" data-fold="actions" style="margin-top:14px">actions <kbd style="margin-left:auto">⌘P</kbd></button><div class="foldbox" data-box="actions"><div>
       <div class="navbtns">
         <button class="add" id="changeb"><span>→</span> Ask for a change <kbd>⌘K</kbd></button>
         <button class="add" id="describe"><span>✎</span> Describe</button>
@@ -518,9 +670,11 @@ function layout() {
         <button class="add" id="addpage" hidden><span>▭</span> Give it a window</button>
         <button class="add" id="shipb"><span>↗</span> Ship it</button>
         <div class="row" id="nfbox" hidden><input class="field" id="nfname" placeholder="money.vow" spellcheck="false"></div>
-      </div></nav>
+      </div></div></div></nav>
     <main class="main" id="main"></main>
-    <aside class="side" id="side"></aside></div>`;
+    <aside class="side" id="side"></aside>
+    <div class="grip l" data-g="l"></div><div class="grip r" data-g="r"></div></div>`;
+  panes();
   $("add").onclick = () => go("");
   $("describe").onclick = () => go(DESCRIBE);
   $("changeb").onclick = () => go(CHANGE);
@@ -1617,6 +1771,8 @@ $("runb").onclick = () => run && run.running ? go(RUN) : runApp();   // every fi
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }
   if ((e.metaKey || e.ctrlKey) && e.key === "k" && root) { e.preventDefault(); go(CHANGE); }
+  if ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "∫") && root && document.querySelector(".cols")) { e.preventDefault(); togglePane(e.altKey ? "r" : "l"); }
+  if ((e.metaKey || e.ctrlKey) && e.key === "p" && root) { e.preventDefault(); $("pal").classList.contains("on") ? palClose() : palOpen(); }
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "f" || e.key === "F") && root) { e.preventDefault(); go(FIND); }
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && mode === "write" && !page()) { const f = current(); if (f && f.unwritten) { e.preventDefault(); writeOne(f.name); } }
   const typing = /^(TEXTAREA|INPUT)$/.test(document.activeElement && document.activeElement.tagName);
@@ -1629,7 +1785,7 @@ addEventListener("keydown", (e) => {
 });
 
 (async () => {
-  S = await vow.settings(); paintModel(); paintKept(false);
+  S = await vow.settings(); paintModel(); paintKept(false); await loadUi();
   $("ver").textContent = await vow.current_version(); checkUpdate(true);
   if (S.root) { try { await load(S.root); } catch { welcome(); } } else welcome();
 })();

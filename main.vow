@@ -231,6 +231,18 @@ pub fn vocabulary(root: str, rel: str) -> List[Word] uses Env, Fs(read), Proc, A
 // (crash.file relative to the project) if it crashed; fn is the function there.
 pub struct RunView { running: bool, built: bool, log: str, url: str, crash: Crash, fn_name: str, }
 
+// How the window was laid out (pane widths, what is shut), as the page keeps it: a small JSON object, "{}" at first.
+pub fn ui_state() -> str uses Env, Fs(read), Alloc {
+    return try_read_file(f"{settings_path()}-ui.json", "{}");
+}
+
+pub fn save_ui_state(layout: str) -> bool uses Env, Fs(write), Alloc
+  requires layout.len < 4000
+{
+    write_file(f"{settings_path()}-ui.json", layout);
+    return true;
+}
+
 fn run_dir(root: str) -> str uses Env, Alloc { return f"{settings_path()}-run/{text_hash(root)}"; }
 
 // The names in a folder, sorted; none when it is missing.
