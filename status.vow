@@ -1,0 +1,63 @@
+// Where a project stands: what is left between it and an app that works, file by file. Pure, from the
+// file's text and what vowc check and vowc test said about it, so the examples pin it down.
+
+import "parts";
+import "running";
+
+// One thing left to do: a body to write ("write"), code that doesn't compile ("error"), an example
+// that fails ("fix"), or a header whose contract vowc test can't hold the body to ("header": the person's call). name is the function it is in, "" when it is outside every function.
+pub struct Todo { file: str, name: str, kind: str, why: str, line: i64, }
+
+fn listed(ts: List[Todo], name: str) -> bool {
+    for t in ts { if t.name == name { return true; } }
+    return false;
+}
+
+// Whether a vowc check line is about the file at path; vowc names it as it was given or by its own name.
+fn about(file: str, path: str) -> bool
+  example about("/p/a.vow", "/p/a.vow")
+  example about("a.vow", "/p/a.vow")
+  example not about("/p/b.vow", "/p/a.vow")
+  example not about("", "/p/a.vow")
+{
+    if file == "" { return false; }
+    return file == path or ends_with(path, f"/{file}");
+}
+
+// The to-do list for the file rel (at path, holding text): its unwritten bodies first, then what doesn't
+// compile, then failing examples, one entry per function.
+pub fn file_todos(rel: str, path: str, text: str, checked: str, tested: str) -> List[Todo] uses Alloc
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n{\n    panic(\"not written yet\");\n}\n", "", "").len == 1
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n{\n    panic(\"not written yet\");\n}\n", "", "")[0].kind == "write"
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n  example a() == 2\n{\n    return 1;\n}\n", "", "FAIL /p/a.vow:2  a() == 2  (got 1)\n")[0].kind == "fix"
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n  example a() == 2\n{\n    return 1;\n}\n", "", "FAIL /p/a.vow:2  a() == 2  (got 1)\n")[0].why == "a() == 2  (got 1)"
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n{\n    return x;\n}\n", "{\"severity\": \"error\", \"code\": \"E0201\", \"file\": \"/p/a.vow\", \"line\": 3, \"msg\": \"unknown name x\"}", "")[0].name == "a"
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n{\n    return x;\n}\n", "{\"severity\": \"error\", \"code\": \"E0201\", \"file\": \"/p/b.vow\", \"line\": 3, \"msg\": \"m\"}", "").len == 0
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n{\n    return x;\n}\n", "{\"severity\": \"warning\", \"code\": \"W0610\", \"file\": \"/p/a.vow\", \"line\": 3, \"msg\": \"m\"}", "").len == 0
+  example file_todos("a.vow", "/p/a.vow", "fn a() -> i64\n  example a() == 1\n{\n    panic(\"not written yet\");\n}\n", "", "FAIL /p/a.vow:2  a() == 1  (panicked)\n").len == 1
+  example file_todos("a.vow", "/p/a.vow", "fn a(x: i64) -> i64\n  ensures result >= 0\n  example a(1) == 1\n{\n    return x;\n}\n", "", "FAIL /p/a.vow:2  fn a: its ensures only bound the result\n")[0].kind == "header"
+{
+    var out = list(Todo);
+    for p in parts(text) {
+        if unwritten(body_of(text, p.name)) {
+            out.push(Todo { file: rel, name: p.name, kind: "write", why: "not written yet", line: p.first + 1, });
+        }
+    }
+    for l in lines(checked) {
+        if not json_valid(l) or json_str(l, "severity", "") != "error" { continue; }
+        if not about(json_str(l, "file", ""), path) { continue; }
+        let line = json_i64(l, "line", 0);
+        let name = fn_at_line(text, line);
+        if name == "" or not listed(out, name) {
+            out.push(Todo { file: rel, name: name, kind: "error", why: json_str(l, "msg", ""), line: line, });
+        }
+    }
+    for m in test_marks(tested, path, text) {
+        if not m.ok and not listed(out, m.name) {
+            var kind = "fix";
+            if starts_with(m.text, f"fn {m.name}: ") { kind = "header"; }   // vowc test faults the contract, not the body
+            out.push(Todo { file: rel, name: m.name, kind: kind, why: m.text, line: m.line, });
+        }
+    }
+    return out;
+}

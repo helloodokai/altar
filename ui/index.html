@@ -34,7 +34,23 @@
     color: var(--soft); font-size: 12px; white-space: nowrap; }
   .pill.ok { color: var(--green); border-color: rgba(50,205,50,.3); }
   .grow { flex: 1; }
-  .btn { padding: 6px 12px; border: 1px solid var(--faint); color: var(--ink); transition: border-color .15s, background .15s; }
+  /* where the project stands: the pill in the top bar and its page */
+  .pill.todo { color: var(--amber); border-color: rgba(224,179,84,.35); cursor: pointer; }
+  .pill.todo:hover { border-color: var(--amber); }
+  .pill.ok { cursor: pointer; }
+  .pill .sd { width: 6px; height: 6px; background: currentColor; display: inline-block; }
+  .pill.work .sd { animation: breathe 1.2s ease-in-out infinite; }
+  .statpage { padding: 28px 36px 60px; max-width: 900px; }
+  .statpage h2 { font-weight: 400; font-size: 20px; margin: 0 0 6px; }
+  .tgroup { margin-top: 22px; }
+  .todo-row { display: grid; grid-template-columns: 92px 200px 1fr; gap: 12px; padding: 7px 10px; cursor: pointer; font-size: 12.5px; align-items: baseline; }
+  .todo-row:hover { background: var(--panel); }
+  .todo-row .k { font-size: 11px; color: var(--mute); }
+  .todo-row .k.write { color: var(--soft); } .todo-row .k.error, .todo-row .k.fix { color: var(--red); } .todo-row .k.header { color: var(--amber); }
+  .todo-row .n { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .todo-row .w { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fn .cnt { margin-left: auto; font-size: 11px; color: var(--amber); }
+  .btn { padding: 6px 12px; white-space: nowrap; border: 1px solid var(--faint); color: var(--ink); transition: border-color .15s, background .15s; }
   .btn:hover { border-color: var(--mute); }
   .btn.go { background: var(--green-soft); color: var(--green); border-color: rgba(50,205,50,.45); }
   .btn.go:hover { background: var(--green); color: #061006; border-color: var(--green); }
@@ -43,15 +59,15 @@
   @keyframes breathe { 50% { opacity: .45; } }
 
   /* columns */
-  .cols { --l: 220px; --r: 300px; position: relative; display: grid; min-height: 0;
-    grid-template-columns: var(--l) minmax(0, 1fr) var(--r); transition: grid-template-columns .24s cubic-bezier(.2, .7, .2, 1); }
+  .cols { --rail: 46px; --l: 220px; --r: 300px; position: relative; display: grid; min-height: 0;
+    grid-template-columns: var(--rail) var(--l) minmax(0, 1fr) var(--r); transition: grid-template-columns .24s cubic-bezier(.2, .7, .2, 1); }
   .cols.drag { transition: none; cursor: col-resize; }
   .cols.drag * { cursor: col-resize !important; }
   .fns, .side { min-width: 0; transition: opacity .18s ease; }
   .cols.nol .fns, .cols.nor .side { opacity: 0; pointer-events: none; border-color: transparent; }
   /* a pane's edge: drag to size it, drag it shut, double-click for the usual size */
   .grip { position: absolute; top: 0; bottom: 0; width: 9px; z-index: 5; cursor: col-resize; touch-action: none; }
-  .grip.l { left: calc(var(--l) - 5px); } .grip.r { right: calc(var(--r) - 4px); }
+  .grip.l { left: calc(var(--rail) + var(--l) - 5px); } .grip.r { right: calc(var(--r) - 4px); }
   .cols:not(.drag) .grip { transition: left .24s cubic-bezier(.2, .7, .2, 1), right .24s cubic-bezier(.2, .7, .2, 1); }
   .grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent;
     transition: background .15s ease .12s; }
@@ -114,8 +130,6 @@
   .pkg .rm:hover { color: var(--red, #e66); }
   .pkg.busy { opacity: .5; }
   #pkgadd { margin: 4px 18px 6px; width: calc(100% - 36px); font-family: var(--mono); font-size: 12px; }
-  .add { margin: 10px 18px 0; color: var(--mute); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
-  .add:hover { color: var(--green); }
 
   /* the editor */
   .main { overflow-y: auto; padding: 34px 44px 60px; min-width: 0; }
@@ -251,12 +265,22 @@
   .pill.kept.bump i { animation: bump .6s ease; }
   @keyframes bump { 40% { transform: scale(1.9); box-shadow: 0 0 10px var(--green); } }
 
-  /* nav extras */
-  .navbtns { margin: 10px 18px 0; display: grid; gap: 2px; }
-  .navbtns .add { margin: 0; padding: 4px 0; }
-  .add kbd { margin-left: auto; opacity: 0; transition: opacity .15s; } .add:hover kbd { opacity: 1; }
+  /* the actions: a rail of their own down the left edge, each named on hover */
+  .rail { border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0; }
+  .rail hr { width: 18px; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+  .rail .grow { flex: 1; }
+  .rail button { position: relative; width: 32px; height: 32px; display: grid; place-items: center; color: var(--mute);
+    font-size: 15px; line-height: 1; transition: color .15s, background .15s; }
+  .rail button:hover { color: var(--ink); background: var(--panel); }
+  .rail button.on { color: var(--green); box-shadow: inset 2px 0 var(--green); background: var(--raise); }
+  .rail button[hidden] { display: none; }
+  .rail button::after { content: attr(data-tip); position: absolute; left: 40px; top: 50%; transform: translate(-4px, -50%);
+    white-space: nowrap; background: var(--raise); color: var(--ink); border: 1px solid var(--faint); padding: 4px 9px;
+    font-size: 12px; pointer-events: none; opacity: 0; transition: opacity .12s, transform .12s; z-index: 20; }
+  .rail button:hover::after { opacity: 1; transform: translate(0, -50%); transition-delay: .25s; }
+  .rail .cnt { position: absolute; top: 3px; right: 2px; min-width: 13px; height: 13px; padding: 0 3px; font-size: 9.5px; line-height: 13px;
+    background: var(--amber); color: #120d02; }
   .fn .tries { margin-left: auto; font-size: 11px; color: var(--mute); }
-  .add.on { color: var(--green); }
   .rules { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); transition: opacity .2s; }
   .rules.busy { opacity: .5; }
   .rule { display: grid; grid-template-columns: 14px 1fr auto 22px; align-items: center; gap: 10px; background: var(--panel); padding: 9px 12px; }
@@ -390,13 +414,13 @@
   <span class="pill kept" id="kept" hidden title="Bodies kept as training data"><i></i><span></span></span>
   <span class="pill" id="branch" hidden></span>
   <div class="modes" id="modes" data-vow-nodrag hidden><button data-m="write" class="on">Write</button><button data-m="review">Review</button><button data-m="bench">Bench</button></div>
+  <button class="pill" id="statb" data-vow-nodrag hidden></button>
   <button class="pill" id="runb" data-vow-nodrag hidden>▶ Run</button>
   <button class="pill" id="model" data-vow-nodrag></button>
   <div class="panes" id="panes" data-vow-nodrag hidden>
     <button id="paneL" title="Show or hide the left pane (⌘B)"><svg viewBox="0 0 15 13"><rect x=".6" y=".6" width="13.8" height="11.8"/><rect class="fill" x="1.4" y="1.4" width="3.6" height="10.2"/><rect x="5.6" y=".6" width="0" height="11.8"/></svg></button>
     <button id="paneR" title="Show or hide the right pane (⌥⌘B)"><svg viewBox="0 0 15 13"><rect x=".6" y=".6" width="13.8" height="11.8"/><rect class="fill" x="10" y="1.4" width="3.6" height="10.2"/><rect x="9.4" y=".6" width="0" height="11.8"/></svg></button>
   </div>
-  <button class="btn go" id="write" data-vow-nodrag hidden>Write the bodies</button>
 </div>
 
 <div class="prog" id="prog"><i></i></div>
@@ -438,8 +462,8 @@ const MODELS = { anthropic: "claude-opus-5-5", openai: "gpt-5", ollama: "qwen3-c
 let S = null, root = "", files = [], file = "", fns = [], sel = null, strengths = {}, failed = {}, busy = "", ghost = null, git = null, hub = null, live = {};
 let mode = "write", tries = {}, drafts = [], drafting = false, want = "", removing = "";
 let edits = {}, bad = [], checked = null, words = [], pop = null;   // unsaved text per function; problem lines in the editor; the last live check
-const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page", CHANGE = "@change", SHIP = "@ship";
-const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE, CHANGE, SHIP].includes(sel);
+const DESCRIBE = "@describe", POLICY = "@policy", RUN = "@run", MAP = "@map", FIND = "@find", HISTORY = "@history", PAGE = "@page", CHANGE = "@change", SHIP = "@ship", STATUS = "@status";
+const page = () => [DESCRIBE, POLICY, RUN, MAP, FIND, HISTORY, PAGE, CHANGE, SHIP, STATUS].includes(sel);
 let ship = null, iconWant = "", iconDraft = "", iconPng = "", drawing = false, building = false, shipSaid = "", version = "1.0.0", wfAt = 0;
 let ask = "", asking = false, cplan = null, since = "";   // the change request; what Review compares against ("" = the last commit)
 const isPage = (f) => f.startsWith("ui/");
@@ -484,7 +508,7 @@ function hl(src, kw = KW) {
 /* ---- screens ---- */
 function welcome() {
   $("runb").hidden = true;
-  $("crumb").textContent = ""; $("write").hidden = true; $("branch").hidden = true; $("modes").hidden = true;
+  $("crumb").textContent = ""; $("statb").hidden = true; $("branch").hidden = true; $("modes").hidden = true;
   $("stage").innerHTML = `<div class="welcome"><div>
     <h1>You write the <em>header</em>.<br>The model writes the body.</h1>
     <p>Open a Vow project. Each header says what a function may touch and what it promises; vowc holds every body the model writes to it.</p>
@@ -498,7 +522,7 @@ let plan = null, planning = false, pName = "", pParent = "", pWant = "", pWindow
 async function newProject() {
   if (!pParent && S.root) pParent = S.root.replace(/[\\/][^\\/]+[\\/]?$/, "");
   if (!pParent) pParent = await vow.default_parent();
-  $("crumb").textContent = ""; $("write").hidden = true; $("branch").hidden = true; $("modes").hidden = true; $("runb").hidden = true;
+  $("crumb").textContent = ""; $("statb").hidden = true; $("branch").hidden = true; $("modes").hidden = true; $("runb").hidden = true;
   const where = () => pParent ? `in ${esc(pParent.split(/[\\/]/).filter(Boolean).pop() || pParent)}/<b>${esc(pName || "…")}</b>` : "Choose a folder";
   $("stage").innerHTML = `<div class="newp">
     <h2 class="lead">What are you <em>building</em>?</h2>
@@ -600,8 +624,9 @@ function panes() {
       const c = g.parentElement, box = c.getBoundingClientRect();
       g.setPointerCapture(e.pointerId); g.classList.add("on"); c.classList.add("drag");
       g.onpointermove = (m) => {
-        const w = k === "l" ? m.clientX - box.left : box.right - m.clientX;
-        const room = box.width - 420 - (k === "l" ? (P.ro ? P.r : 0) : (P.lo ? P.l : 0));   // the middle keeps 420px
+        const rail = c.querySelector(".rail").offsetWidth;
+        const w = k === "l" ? m.clientX - box.left - rail : box.right - m.clientX;
+        const room = box.width - rail - 420 - (k === "l" ? (P.ro ? P.r : 0) : (P.lo ? P.l : 0));   // the middle keeps 420px
         if (w < PANE[k].min * 0.6) P[k + "o"] = false;                                           // dragged shut
         else { P[k + "o"] = true; P[k] = Math.round(Math.max(PANE[k].min, Math.min(PANE[k].max, room, w))); }
         paintPanes();
@@ -623,12 +648,11 @@ $("paneR").onclick = () => togglePane("r");
 let palItems = [], palAt = 0;
 function palAll() {
   const out = [];
+  if (root) out.push({ k: "◎", t: "Make it work", w: status && status.length ? `${status.length} to do` : "", go: () => go(STATUS) });
   for (const f of fns) out.push({ k: "ƒ", t: f.name, code: true, w: f.unwritten ? "unwritten" : "", go: () => go(f.name) });
   for (const el of document.querySelectorAll("#flist .fn")) out.push({ k: "▢", t: el.textContent.trim(), code: true, w: "file", go: () => el.click() });
-  for (const el of document.querySelectorAll(".navbtns .add")) if (!el.hidden) {
-    const t = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();   // the words, not the icon or the shortcut
-    out.push({ k: el.querySelector("span") ? el.querySelector("span").textContent : "·", t, w: "", go: () => el.click() });
-  }
+  for (const el of document.querySelectorAll(".rail button")) if (!el.hidden)
+    out.push({ k: el.firstChild.textContent, t: el.dataset.tip.split("  ")[0], w: "", go: () => el.click() });   // the words, not the shortcut
   return out;
 }
 // Letters in order, earlier and closer matches first; "" keeps the list as it is.
@@ -664,29 +688,34 @@ $("pal").onclick = (e) => { if (e.target === $("pal")) palClose(); };
 
 function layout() {
   $("stage").innerHTML = `<div class="cols" style="height:100%">
-    <nav class="fns"><div id="filebox"><button class="label fold" data-fold="files">files</button><div class="foldbox" data-box="files"><div id="flist"></div></div></div>
+    <nav class="rail" aria-label="Actions">
+      <button id="statusb" data-tip="Where it stands">◎</button>
+      <button id="changeb" data-tip="Ask for a change  ⌘K">→</button>
+      <button id="describe" data-tip="Describe">✎</button>
+      <hr>
+      <button id="add" data-tip="New header">+</button>
+      <button id="newfile" data-tip="New file">▢</button>
+      <button id="addpage" data-tip="Give it a window" hidden>▭</button>
+      <hr>
+      <button id="pol" data-tip="Policy">◇</button>
+      <button id="mapb" data-tip="Map">⌗</button>
+      <button id="findb" data-tip="Search  ⌘⇧F">⌕</button>
+      <button id="histb" data-tip="Undo agent work">↺</button>
+      <div class="grow"></div>
+      <button id="shipb" data-tip="Ship it">↗</button>
+    </nav>
+    <nav class="fns"><div id="filebox"><button class="label fold" data-fold="files">files</button><div class="foldbox" data-box="files"><div><div id="flist"></div>
+      <div class="row" id="nfbox" hidden style="margin:6px 18px 0"><input class="field" id="nfname" placeholder="money.vow" spellcheck="false"></div></div></div></div>
       <div id="pkgbox" hidden><button class="label fold" data-fold="packages">packages</button><div class="foldbox" data-box="packages"><div><div id="plist"></div>
         <input class="field" id="pkgadd" placeholder="add a package, e.g. chart.js" spellcheck="false" autocapitalize="off"></div></div></div>
       <button class="label fold" data-fold="functions">functions</button><div class="foldbox" data-box="functions"><div id="list"></div></div>
-      <button class="label fold" data-fold="actions" style="margin-top:14px">actions <kbd style="margin-left:auto">⌘P</kbd></button><div class="foldbox" data-box="actions"><div>
-      <div class="navbtns">
-        <button class="add" id="changeb"><span>→</span> Ask for a change <kbd>⌘K</kbd></button>
-        <button class="add" id="describe"><span>✎</span> Describe</button>
-        <button class="add" id="add"><span>+</span> New header</button>
-        <button class="add" id="newfile"><span>▢</span> New file</button>
-        <button class="add" id="pol"><span>◇</span> Policy</button>
-        <button class="add" id="mapb"><span>⌗</span> Map</button>
-        <button class="add" id="findb"><span>⌕</span> Search <kbd>⌘⇧F</kbd></button>
-        <button class="add" id="histb"><span>↺</span> Undo agent work</button>
-        <button class="add" id="addpage" hidden><span>▭</span> Give it a window</button>
-        <button class="add" id="shipb"><span>↗</span> Ship it</button>
-        <div class="row" id="nfbox" hidden><input class="field" id="nfname" placeholder="money.vow" spellcheck="false"></div>
-      </div></div></div></nav>
+      </nav>
     <main class="main" id="main"></main>
     <aside class="side" id="side"></aside>
     <div class="grip l" data-g="l"></div><div class="grip r" data-g="r"></div></div>`;
   panes();
   $("add").onclick = () => go("");
+  $("statusb").onclick = () => go(STATUS);
   $("describe").onclick = () => go(DESCRIBE);
   $("changeb").onclick = () => go(CHANGE);
   $("pol").onclick = () => { pol = null; go(POLICY); };
@@ -695,7 +724,11 @@ function layout() {
   $("histb").onclick = () => go(HISTORY);
   $("addpage").onclick = addPage;
   $("shipb").onclick = () => { ship = null; go(SHIP); };
-  $("newfile").onclick = () => { $("nfbox").hidden = false; $("nfname").focus(); };
+  $("newfile").onclick = () => {
+    $("filebox").hidden = false; folds.files = false; document.querySelector('[data-fold="files"]').classList.remove("shut");
+    document.querySelector('[data-box="files"]').classList.remove("shut"); if (!P.lo) togglePane("l");
+    $("nfbox").hidden = false; $("nfname").focus();
+  };
   $("nfname").onkeydown = async (e) => {
     if (e.key === "Escape") { $("nfbox").hidden = true; return; }
     if (e.key !== "Enter") return;
@@ -712,13 +745,14 @@ async function openProject() {
 }
 
 async function load(r) {
-  root = r;
+  root = r; status = null; makingIt = "";
   files = await vow.files(root);
   if (!files.length) { say("No .vow files in that folder."); welcome(); return; }
   pages = await vow.page_files(root).catch(() => []);
   file = files.includes("main.vow") ? "main.vow" : files[0];
   layout(); renderCrumb(); $("modes").hidden = false;
   $("runb").hidden = !files.includes("main.vow"); run = null; paintRun();
+  sel = STATUS; paintStatus();   // a project opens on where it stands
   await loadFile();
   hub = null; await refreshGit(); refreshHub();
 }
@@ -758,7 +792,8 @@ function renderCrumb() {
   $("filebox").hidden = files.length + pages.length < 2;
   $("addpage").hidden = !!pages.length || !files.includes("main.vow");
   renderPackages();
-  $("flist").innerHTML = [...files, ...pages].map(f => `<div class="fn${f === file ? " on" : ""}" data-f="${esc(f)}"><span class="nm">${esc(f)}</span></div>`).join("");
+  $("flist").innerHTML = [...files, ...pages].map(f => { const n = (status || []).filter(t => t.file === f).length;
+    return `<div class="fn${f === file ? " on" : ""}" data-f="${esc(f)}"><span class="nm">${esc(f)}</span>${n ? `<span class="cnt" title="left to do">${n}</span>` : ""}</div>`; }).join("");
   for (const el of $("flist").querySelectorAll("[data-f]")) el.onclick = async () => {
     if (el.dataset.f === file) return;
     file = el.dataset.f; sel = isPage(file) ? PAGE : null; strengths = {}; failed = {}; renderCrumb(); await loadFile();
@@ -770,9 +805,8 @@ async function loadFile() {
   fns = await vow.functions(root, file);
   vow.vocabulary(root, file).then(w => { words = w; }).catch(() => {});
   if (sel === null || (sel !== "" && !page() && !fns.some(f => f.name === sel))) sel = fns.length ? fns[0].name : DESCRIBE;
-  $("write").hidden = mode !== "write" || !fns.some(f => f.unwritten);
   renderList(); renderMain(); renderSide();
-  runTests(); vow.project_map(root).then(n => { nodes = n; renderSide(); }).catch(() => {});
+  runTests(); refreshStatus(); vow.project_map(root).then(n => { nodes = n; renderSide(); }).catch(() => {});
 }
 
 // vowc test on the file; each function's examples marked pass or fail in the list and under the editor.
@@ -809,7 +843,8 @@ function renderList() {
     ;
   $("describe").classList.toggle("on", sel === DESCRIBE && mode === "write");
   $("pol").classList.toggle("on", sel === POLICY && mode === "write");
-  $("mapb").classList.toggle("on", sel === MAP); $("findb").classList.toggle("on", sel === FIND); $("histb").classList.toggle("on", sel === HISTORY);
+  $("changeb").classList.toggle("on", sel === CHANGE); $("shipb").classList.toggle("on", sel === SHIP); $("add").classList.toggle("on", sel === "" && mode === "write");
+  $("statusb").classList.toggle("on", sel === STATUS); $("mapb").classList.toggle("on", sel === MAP); $("findb").classList.toggle("on", sel === FIND); $("histb").classList.toggle("on", sel === HISTORY);
   for (const el of document.querySelectorAll(".fn[data-n]")) el.onclick = () => go(el.dataset.n);
 }
 
@@ -832,6 +867,7 @@ function renderMain() {
   if (sel === PAGE) return renderPageFile();
   if (sel === CHANGE) return renderChange();
   if (sel === SHIP) return renderShip();
+  if (sel === STATUS) return renderStatus();
   const f = current();
   const key = f ? f.name : "";
   const text = key in edits ? edits[key] : f ? `${f.header}\n${f.body}` : "// What it does, in one line.\nfn name(x: i64) -> i64\n  example name(1) == 1\n{\n    panic(\"not written yet\");\n}";
@@ -1102,20 +1138,99 @@ async function writeOne(name, inBatch) {
 
 async function writeBodies(retry) {
   const todo = fns.filter(f => f.unwritten && !(retry && /^The contract/.test(failed[f.name] || ""))).map(f => f.name);
-  const b = $("write"); b.classList.add("busy");
   let done = 0, passed = 0;
   let stuck = false;
   for (const name of todo) {
-    b.textContent = `Writing ${done + 1} of ${todo.length}…`; progress(done, todo.length);
+    working(`Writing ${name} · ${done + 1} of ${todo.length} in ${file}`); progress(done, todo.length);
     if (await writeOne(name, true)) passed++;
     done++;
     if (/in other files of the program/.test(failed[name] || "")) { stuck = true; break; }   // no body can pass until those are fixed
   }
-  progress(0, 0); b.classList.remove("busy"); b.textContent = "Write the bodies";
+  progress(0, 0);
   if (stuck) say(`Stopped: the project has errors outside these bodies, so none of them can pass yet. ${(failed[todo[done - 1]] || "").split("\n")[0]}`);
   else say(`${passed} of ${todo.length} written and passing.`);
   strengths = {}; renderSide(); refreshGit();
   return stuck;
+}
+
+/* ---- where the project stands, and Make it work ---- */
+let status = null, makingIt = "";
+const TODO = { write: "to write", error: "doesn't compile", fix: "fails a test", header: "needs you" };
+// What is left, across every file. Asked again after each change; an older answer that arrives late is dropped.
+async function refreshStatus() {
+  const r0 = root, t = (refreshStatus.n = (refreshStatus.n || 0) + 1);
+  const st = await vow.status(r0).catch(() => null);
+  if (!st || t !== refreshStatus.n || r0 !== root) return;
+  status = st; paintStatus(); renderCrumb();
+  if (sel === STATUS && !makingIt) renderStatus();
+}
+function working(text) { makingIt = text; paintStatus(); if (sel === STATUS) renderStatus(); }
+function paintStatus() {
+  const b = $("statb"); if (!root) return;
+  b.hidden = false; b.className = "pill";
+  if (makingIt) { b.classList.add("work", "ok"); b.innerHTML = `<i class="sd"></i>Working…`; b.title = makingIt; return; }
+  if (!status) { b.innerHTML = `<i class="sd"></i>Checking…`; b.title = ""; return; }
+  const n = status.length;
+  b.classList.add(n ? "todo" : "ok");
+  b.innerHTML = `<i class="sd"></i>${n ? `${n} to do` : "All working"}`;
+  const r = $("statusb"); if (r) r.innerHTML = `◎${n ? `<span class="cnt">${n}</span>` : ""}`;
+  b.title = n ? "What's left before the app works" : "Every body written, compiling and passing its tests";
+}
+function summary(st) {
+  const by = (k) => st.filter(t => t.kind === k).length, parts = [];
+  if (by("write")) parts.push(`${by("write")} ${by("write") === 1 ? "body" : "bodies"} to write`);
+  if (by("error")) parts.push(`${by("error")} that ${by("error") === 1 ? "doesn't" : "don't"} compile`);
+  if (by("fix")) parts.push(`${by("fix")} failing ${by("fix") === 1 ? "test" : "tests"}`);
+  if (by("header")) parts.push(`${by("header")} ${by("header") === 1 ? "header needs" : "headers need"} you`);
+  return parts.join(", ");
+}
+function renderStatus() {
+  const name = root.split(/[\\/]/).filter(Boolean).pop(), st = status || [];
+  const agent = st.filter(t => t.kind !== "header" && t.name);
+  const groups = [...new Set(st.map(t => t.file))];
+  $("main").innerHTML = `<div class="statpage">
+    <h2>${esc(name)}</h2>
+    <p class="sub">${makingIt ? esc(makingIt) : !status ? "Checking every file…" : st.length ? `${esc(summary(st))}.` : "Everything is written, compiles and passes its tests."}</p>
+    <div class="acts">
+      ${makingIt ? `<button class="btn go busy">Working…</button>`
+        : agent.length ? `<button class="btn go" id="mkit">Make it work</button><span class="small">The model writes or fixes each one, held to its header by vowc. A checkpoint comes first, so Undo agent work takes it all back.</span>`
+        : `<button class="btn go" id="runit">▶ Run it</button>`}
+    </div>
+    ${groups.map(g => `<div class="tgroup"><div class="label" style="margin:0 0 4px 10px">${esc(g)}</div>
+      ${st.filter(t => t.file === g).map(t => `<div class="todo-row" data-f="${esc(t.file)}" data-n="${esc(t.name)}" data-l="${t.line}">
+        <span class="k ${t.kind}">${TODO[t.kind] || t.kind}</span><span class="n">${esc(t.name || `test, line ${t.line}`)}</span><span class="w" title="${esc(t.why)}">${t.kind === "write" ? "" : esc(t.why)}</span></div>`).join("")}</div>`).join("")}
+  </div>`;
+  if ($("mkit")) $("mkit").onclick = makeItWork;
+  if ($("runit")) $("runit").onclick = runApp;
+  for (const el of document.querySelectorAll(".todo-row")) el.onclick = async () => {
+    if (file !== el.dataset.f) { file = el.dataset.f; sel = null; renderCrumb(); await loadFile(); }
+    if (el.dataset.n) go(el.dataset.n); else toLine(+el.dataset.l);
+  };
+}
+// Everything the model can do towards a working app, in order: write every missing body (other files first,
+// main last), then rewrite each body that doesn't compile or fails its examples. A body it can't get to pass
+// is put back as it was. Headers that need tightening are left for the person.
+async function makeItWork() {
+  if (makingIt || busy) return;
+  await vow.checkpoint(root, "Before Make it work");
+  working("Writing the missing bodies…");
+  await writeProject(true);
+  working("Checking what's left…");
+  await refreshStatus();
+  for (const t of (status || []).filter(t => (t.kind === "fix" || t.kind === "error") && t.name)) {
+    working(`Fixing ${t.name} in ${t.file}`);
+    if (file !== t.file) { file = t.file; sel = null; renderCrumb(); await loadFile(); }
+    const f = fns.find(x => x.name === t.name); if (!f || f.unwritten) continue;
+    const whole = `${f.header}\n${f.body}`;
+    await vow.clear_body(root, file, t.name);
+    if (!(await writeOne(t.name, true))) await vow.save_fn(root, file, t.name, whole);
+  }
+  makingIt = ""; await refreshStatus(); refreshGit();
+  const st = status || [];
+  say(!st.length ? "It works: every body written, compiling and passing. Run it, then review and commit."
+    : st.every(t => t.kind === "header") ? `What's left needs you: ${summary(st)}. Open each to tighten its header.`
+    : `Done what it could. Left: ${summary(st)}.`);
+  go(STATUS);
 }
 
 /* ---- navigation: the map, definitions and usages ---- */
@@ -1399,7 +1514,9 @@ function renderRun() {
     <div class="acts" style="margin-top:0">${state}<div class="grow"></div>
       ${r.running ? `<button class="btn" id="stop">Stop</button><button class="btn" id="again">Restart</button>` : `<button class="btn go" id="again">Run it again</button>`}</div>
     ${c.file ? `<div class="crash"><b>${esc(c.msg)}</b><div class="small">${esc(c.file)}:${c.line}${r.fn_name ? ` in ${esc(r.fn_name)}` : ""}</div>
-      ${r.fn_name ? `<div class="acts"><button class="btn" id="open">Open ${esc(r.fn_name)}</button><button class="btn go" id="crashfix">Ask the model to fix it</button>
+      ${c.msg === "not written yet" ? `<div class="acts"><button class="btn go" id="mkit2">Make it work</button>
+        <span class="small">${r.fn_name ? esc(r.fn_name) : "A function"} has no body yet${status && status.length ? `, and ${status.length} ${status.length === 1 ? "thing is" : "things are"} left in all` : ""}. The model writes them, then run it again.</span></div>`
+      : r.fn_name ? `<div class="acts"><button class="btn" id="open">Open ${esc(r.fn_name)}</button><button class="btn go" id="crashfix">Ask the model to fix it</button>
         <span class="small">It adds an example that repeats the crash, so it stays fixed.</span></div>` : ""}</div>` : ""}
     <pre class="log" id="log">${esc(r.log || (r.running ? "Nothing printed yet." : ""))}</pre></div>`;
   const log = $("log"); log.scrollTop = log.scrollHeight;
@@ -1407,6 +1524,7 @@ function renderRun() {
   if ($("stop")) $("stop").onclick = async () => { await vow.run_stop(root); run = await vow.run_view(root); paintRun(); renderRun(); };
   $("again").onclick = runApp;
   if ($("open")) $("open").onclick = () => gotoFn(r.fn_name, c.line);
+  if ($("mkit2")) $("mkit2").onclick = makeItWork;
   if ($("crashfix")) $("crashfix").onclick = async () => {
     if (!(await gotoFn(r.fn_name, c.line))) return;
     const f = current(), at = c.line - f.first + 1;
@@ -1645,7 +1763,6 @@ function setMode(m) {
   mode = m;
   for (const b of $("modes").children) b.classList.toggle("on", b.dataset.m === m);
   if (m === "review") loadReview();
-  $("write").hidden = m !== "write" || !fns.some(f => f.unwritten);
   renderList(); renderMain(); renderSide();
 }
 function renderBench() {
@@ -1805,7 +1922,7 @@ $("chk").onclick = () => latest ? installUpdate() : checkUpdate(false);
 
 function paintModel() { $("model").textContent = S.model; }
 $("model").onclick = openSettings;
-$("write").onclick = () => writeProject();
+$("statb").onclick = () => go(STATUS);
 $("runb").onclick = () => run && run.running ? go(RUN) : runApp();   // every file's unwritten bodies, main last
 
 addEventListener("keydown", (e) => {

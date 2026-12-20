@@ -250,6 +250,17 @@ declare namespace Vow {
     caught: number;
     total: number;
   }
+  /**
+   * One thing left to do: a body to write ("write"), code that doesn't compile ("error"), an example
+   * that fails ("fix"), or a header whose contract vowc test can't hold the body to ("header": the person's call). name is the function it is in, "" when it is outside every function.
+   */
+  interface Todo {
+    file: string;
+    name: string;
+    kind: string;
+    why: string;
+    line: number;
+  }
   interface Update {
     current: string;
     latest: string;
@@ -415,6 +426,12 @@ declare const vow: {
    * Needs: safe_rel(rel).
    */
   readonly test_file: (root: string, rel: string) => Promise<Vow.Mark[]>;
+  /**
+   * What is left between the project and an app that works, every file: bodies to write, code that doesn't
+   * compile, examples that fail. Empty when the project is done.
+   * Effects: reads files; runs other programs, which can do anything you can.
+   */
+  readonly status: (root: string) => Promise<Vow.Todo[]>;
   /**
    * Every function in the project, with the effects it names and the project functions it calls.
    * Effects: reads files.

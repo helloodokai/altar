@@ -5,6 +5,7 @@
 // git and gh programs, so Altar never sees a GitHub token. Model keys live in the system keychain.
 
 import "parts";
+import "status";
 import "reading";
 import "update";
 import "forge";
@@ -563,6 +564,20 @@ pub fn test_file(root: str, rel: str) -> List[Mark] uses Env, Fs(read), Proc, Al
     let s = settings();
     let path = path_of(root, rel);
     return test_marks(sh(vowc_cmd(s, f"test {shell_quote(path)}")), path, try_read_file(path, ""));
+}
+
+// What is left between the project and an app that works, every file: bodies to write, code that doesn't
+// compile, examples that fail. Empty when the project is done.
+pub fn status(root: str) -> List[Todo] uses Env, Fs(read), Proc, Alloc {
+    let s = settings();
+    var out = list(Todo);
+    for rel in files(root) {
+        let path = path_of(root, rel);
+        let checked = sh(vowc_cmd(s, f"check {shell_quote(path)}"));
+        let tested = sh(limited(vowc_cmd(s, f"test {shell_quote(path)}"), 20, env("OS", "") == "Windows_NT"));
+        for t in file_todos(rel, path, try_read_file(path, ""), checked, tested) { out.push(t); }
+    }
+    return out;
 }
 
 // Every function in the project, with the effects it names and the project functions it calls.
