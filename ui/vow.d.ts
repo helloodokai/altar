@@ -116,11 +116,13 @@ declare namespace Vow {
   }
   /**
    * What the model found when a body wouldn't come: what is really in the way, what it will try next on its own
-   * ("" when it can't see a way), and what it needs the person to answer or decide ("" when it needs nothing).
+   * ("" when it can't see a way), another function whose body is what really fails ("" when it is this one),
+   * and what it needs the person to answer or decide ("" when it needs nothing).
    */
   interface Help {
     stuck: string;
     plan: string;
+    blocker: string;
     ask: string;
   }
   /**

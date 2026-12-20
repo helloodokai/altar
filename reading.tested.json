@@ -2,7 +2,7 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "reading.vow": "c03a2600dc2220b97de48ec30e1d69f3402272d2dc22fcc51855e3162402344c"
+  "reading.vow": "e8f53f3144dd99abf177420aaee832c01b2e6f95760624ffefc2bc817bc36592"
  },
  "fns": {
   "safe_rel": {
@@ -123,7 +123,7 @@
    "file": "reading.vow",
    "requires": [],
    "ensures": [],
-   "examples": 3
+   "examples": 4
   },
   "fenced": {
    "file": "reading.vow",
@@ -135,7 +135,7 @@
    "file": "reading.vow",
    "requires": [],
    "ensures": [],
-   "examples": 4
+   "examples": 6
   },
   "fn_from": {
    "file": "reading.vow",
