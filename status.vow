@@ -6,7 +6,7 @@ import "running";
 
 // One thing left to do: a body to write ("write"), code that doesn't compile ("error"), an example
 // that fails ("fix"), or a header whose contract vowc test can't hold the body to ("header": the person's call). name is the function it is in, "" when it is outside every function.
-pub struct Todo { file: str, name: str, kind: str, why: str, line: i64, }
+pub struct Todo { file: str, name: str, kind: str, why: str, line: i64, }   // kind: write, error, fix, header or page
 
 fn listed(ts: List[Todo], name: str) -> bool {
     for t in ts { if t.name == name { return true; } }
@@ -63,14 +63,17 @@ pub fn file_todos(rel: str, path: str, text: str, checked: str, tested: str) -> 
 }
 
 // What the model found when a body wouldn't come: what is really in the way, what it will try next on its own
-// ("" when it can't see a way), and what it needs the person to answer or decide ("" when it needs nothing).
-pub struct Help { stuck: str, plan: str, ask: str, }
+// ("" when it can't see a way), another function whose body is what really fails ("" when it is this one),
+// and what it needs the person to answer or decide ("" when it needs nothing).
+pub struct Help { stuck: str, plan: str, blocker: str, ask: str, }
 
 // The model's diagnosis from its reply: a JSON object, perhaps fenced or with words around it. A reply that
 // isn't one is kept whole as what's in the way, and the person is asked to look.
 pub fn help_of(reply: str) -> Help uses Alloc
   example help_of("{\"stuck\": \"s\", \"plan\": \"p\", \"ask\": \"a\"}").plan == "p"
   example help_of("Here:\n```json\n{\"stuck\": \"s\", \"plan\": \"\", \"ask\": \"which?\"}\n```").ask == "which?"
+  example help_of("{\"stuck\": \"s\", \"plan\": \"p\", \"blocker\": \"from_fen\", \"ask\": \"\"}").blocker == "from_fen"
+  example help_of("{\"stuck\": \"s\", \"plan\": \"p\", \"ask\": \"\"}").blocker == ""
   example help_of("no idea").stuck == "no idea"
   example help_of("no idea").ask == "Have a look at the tries below: the model couldn't say what is in the way."
 {
@@ -84,8 +87,45 @@ pub fn help_of(reply: str) -> Help uses Alloc
     if a >= 0 and b > a {
         let j = reply[a..b + 1];
         if json_valid(j) {
-            return Help { stuck: trim(json_str(j, "stuck", "")), plan: trim(json_str(j, "plan", "")), ask: trim(json_str(j, "ask", "")), };
+            return Help { stuck: trim(json_str(j, "stuck", "")), plan: trim(json_str(j, "plan", "")), blocker: trim(json_str(j, "blocker", "")), ask: trim(json_str(j, "ask", "")), };
         }
     }
-    return Help { stuck: trim(reply), plan: "", ask: "Have a look at the tries below: the model couldn't say what is in the way.", };
+    return Help { stuck: trim(reply), plan: "", blocker: "", ask: "Have a look at the tries below: the model couldn't say what is in the way.", };
+}
+
+// A file vowc named, relative to the project: vowc names it from the folder it ran in, which may be the project,
+// the disk's root ("/" left off) or anywhere else.
+fn in_project(f: str, root: str) -> str uses Alloc
+  example in_project("ui/src/App.tsx", "/p/chess") == "ui/src/App.tsx"
+  example in_project("p/chess/ui/src/App.tsx", "/p/chess") == "ui/src/App.tsx"
+  example in_project("/p/chess/ui/src/App.tsx", "/p/chess") == "ui/src/App.tsx"
+  example in_project("other/ui/x.tsx", "/p/chess") == "other/ui/x.tsx"
+{
+    if starts_with(f, f"{root}/") { return f[root.len + 1..f.len]; }
+    if starts_with(root, "/") and starts_with(f, f"{root[1..root.len]}/") { return f[root.len..f.len]; }
+    return f;
+}
+
+// What keeps the page from compiling against main.vow, from `vowc check main.vow`: one todo per line of a page file,
+// the first message for it (vowc's own before the TypeScript one that repeats it).
+pub fn page_todos(checked: str, root: str) -> List[Todo] uses Alloc
+  example page_todos("{\"severity\": \"error\", \"code\": \"E0599\", \"file\": \"ui/src/App.tsx\", \"line\": 26, \"msg\": \"no pub fn game_status\"}\n{\"severity\": \"error\", \"code\": \"E0600\", \"file\": \"ui/src/App.tsx\", \"line\": 26, \"msg\": \"TS2339\"}\n", "/p").len == 1
+  example page_todos("{\"severity\": \"error\", \"code\": \"E0599\", \"file\": \"p/ui/src/App.tsx\", \"line\": 26, \"msg\": \"no pub fn game_status\"}\n", "/p")[0].file == "ui/src/App.tsx"
+  example page_todos("{\"severity\": \"error\", \"code\": \"E0599\", \"file\": \"ui/src/App.tsx\", \"line\": 26, \"msg\": \"no pub fn game_status\"}\n", "/p")[0].kind == "page"
+  example page_todos("{\"severity\": \"error\", \"code\": \"E0201\", \"file\": \"main.vow\", \"line\": 3, \"msg\": \"x\"}\n", "/p").len == 0
+  example page_todos("{\"severity\": \"warning\", \"code\": \"W1\", \"file\": \"ui/App.tsx\", \"line\": 3, \"msg\": \"x\"}\n", "/p").len == 0
+{
+    var out = list(Todo);
+    var seen = map(str, bool);
+    for l in lines(checked) {
+        if not json_valid(l) or json_str(l, "severity", "") != "error" { continue; }
+        let f = in_project(json_str(l, "file", ""), root);
+        if not starts_with(f, "ui/") { continue; }
+        let line = json_i64(l, "line", 0);
+        let at = f"{f}:{line}";
+        if seen.has(at) { continue; }
+        seen.set(at, true);
+        out.push(Todo { file: f, name: "", kind: "page", why: json_str(l, "msg", ""), line: line, });
+    }
+    return out;
 }

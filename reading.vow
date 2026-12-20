@@ -354,6 +354,7 @@ pub fn decl_of(text: str, name: str) -> str uses Alloc
   example decl_of("fn f() {\n}\npub struct Count {\n    n: i64,\n}\n", "Count") == "pub struct Count {\n    n: i64,\n}"
   example decl_of("struct Pair { a: i64, b: i64, }\n", "Pair") == "struct Pair { a: i64, b: i64, }"
   example decl_of("struct Pair { a: i64, }\n", "Count") == ""
+  example decl_of("fn f() {\n}\nexample \"s\" {\n    check true;\n}\n", "example \"s\"") == "example \"s\" {\n    check true;\n}"
 {
     var out = "";
     var depth = 0;
@@ -365,6 +366,7 @@ pub fn decl_of(text: str, name: str) -> str uses Alloc
                 let head = f"{kind}{name}";
                 if starts_with(t, f"{head} ") or t == head { inside = true; }
             }
+            if starts_with(name, "example \"") and starts_with(t, f"{name} ") { inside = true; }   // a named scenario
             if not inside { continue; }
         }
         out = f"{out}{l}\n";

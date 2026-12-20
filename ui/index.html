@@ -620,6 +620,7 @@ async function writeProject(kept) {
   let left = 0;
   for (const f of files) left += (await vow.functions(root, f)).filter(x => x.unwritten).length;
   say(left ? `${left} left unwritten: open them to see why. Then review the change and commit it.` : "Every body written and passing. Review the change, then commit it.");
+  working("");
 }
 
 // ---- the panes: sized by dragging their edges, shut by dragging them closed, ⌘B, ⌥⌘B or the top bar --------
@@ -777,7 +778,7 @@ async function openProject() {
 }
 
 async function load(r) {
-  root = r; status = null; makingIt = "";
+  root = r; status = null; makingIt = ""; help = (UI.asks || {})[root] || {};
   files = await vow.files(root);
   if (!files.length) { say("No .vow files in that folder."); welcome(); return; }
   pages = await vow.page_files(root).catch(() => []);
@@ -1173,23 +1174,31 @@ async function writeOne(name, inBatch, hint, again) {
   tries[name] = [...(w.misses || []).map(m => ({ ok: false, why: m.why, body: m.body })), ...(w.ok ? [{ ok: true }] : [])]; tries[name].fresh = true;
   if (w.ok) { delete failed[name]; delete help[name]; say(`${name}: passes check and test (${w.tries} ${w.tries === 1 ? "try" : "tries"}).${w.why ? " " + w.why : ""}`); paintKept(true); }
   else { failed[name] = w.why; say(`${name}: not written. ${(w.why || "").split("\n")[0]}`); }
-  if (!w.ok && !/in other files of the program/.test(w.why || "")) {   // a broken project is fixed first, not debugged body by body
-    note(`${name}: debugging why it won't pass…`); busyFeed(true);
-    const f0 = file, h = await vow.diagnose(root, f0, name, triedText(name, w)).catch(() => null);
-    if (!makingIt) busyFeed(false);
-    if (h) {
-      if (h.stuck) note(`${name}: ${h.stuck}`);
-      if (h.plan && !again) {
-        note(`${name}: trying again. ${h.plan}`);
-        await loadFile();
-        return writeOne(name, true, [hint, h.plan].filter(Boolean).join("\n"), true);
-      }
-      help[name] = { ...h, ask: h.ask || "It couldn't find a way on its own. Say how the body should work, or write it yourself.", file: f0 };
-      note(`${name} needs you: ${help[name].ask}`, "bad");
-    }
-  }
   await loadFile();
+  if (!w.ok && !again && !makingIt && !/in other files of the program/.test(w.why || ""))   // a broken project is fixed first, not debugged body by body
+    return debugOne(name, (plan) => writeOne(name, true, [hint, plan].filter(Boolean).join("\n"), true));
   return w.ok;
+}
+
+// The model reads its failed tries and says what's in the way. With a plan it tries once more; if that fails too, it asks the person.
+async function debugOne(name, retry) {
+  note(`${name}: debugging why it won't pass…`); busyFeed(true);
+  const f0 = file, h = await vow.diagnose(root, f0, name, triedText(name, { why: failed[name] })).catch(() => null);
+  if (!makingIt) busyFeed(false);
+  if (!h) return false;
+  if (h.stuck) note(`${name}: ${h.stuck}`);
+  const b = h.blocker && h.blocker !== name && nodeOf(h.blocker);
+  if (b && h.plan) {   // the trouble is in a function it depends on: fix that one, then try this one again
+    const back = file;
+    note(`${name}: the trouble is in ${h.blocker}, so fixing that first. ${h.plan}`);
+    const was = makingIt, fixed = await mend({ name: h.blocker, file: b.file }, h.plan);
+    if (!was) working("");
+    await openFile(back);
+    if (fixed && await retry("")) return true;
+  } else if (h.plan) { note(`${name}: trying again. ${h.plan}`); if (await retry(h.plan)) return true; }
+  help[name] = { ...h, ask: h.ask || "Its own plan didn't work either. Say how the body should work, or write it yourself.", file: f0, header: !!h.ask };   // the model asks only what a header or a decision settles
+  note(`${name} needs you: ${help[name].ask}`, "bad");
+  return false;
 }
 
 async function writeBodies(retry) {
@@ -1213,8 +1222,12 @@ async function writeBodies(retry) {
 // The person answers what the model asked; their words go with every try at the body.
 async function answer(name, text) {
   const h = help[name]; if (!h || !text.trim()) return;
-  delete help[name];
   note(`You: ${text.trim()}`);
+  if (h.header) {   // the question stays until the change is made   // an answer about a header is a change to the contracts: planned, shown, and made only when the person says so
+    ask = `${name} in ${h.file}: ${h.stuck}\nThe model asked: ${h.ask}\nThe person says: ${text.trim()}`;
+    go(CHANGE); planChange(); return;
+  }
+  delete help[name];
   if (file !== h.file) { file = h.file; renderCrumb(); await loadFile(); }
   await writeOne(name, false, `${h.plan ? h.plan + "\n" : ""}The person, who read the failed tries, says: ${text.trim()}`, true);
   await refreshStatus();
@@ -1222,8 +1235,8 @@ async function answer(name, text) {
 }
 function askHtml(name) {
   const h = help[name]; if (!h) return "";
-  return `<div class="ask" data-ask="${esc(name)}"><div class="small">${esc(h.stuck)}</div><b>${esc(h.ask)}</b>
-    <div class="row"><input class="field" placeholder="Your answer, then Enter" spellcheck="false"><button class="btn" data-mine>I'll write it</button></div></div>`;
+  return `<div class="ask" data-ask="${esc(name)}">${(status || []).some(t => t.name === name && t.why === h.stuck) ? "" : `<div class="small">${esc(h.stuck)}</div>`}<b>${esc(h.ask)}</b>
+    <div class="row"><input class="field" placeholder="${h.header ? "How the header should read, then Enter" : "Your answer, then Enter"}" spellcheck="false"><button class="btn" data-mine>I'll write it</button></div></div>`;
 }
 function bindAsks() {
   for (const el of document.querySelectorAll("[data-ask]")) {
@@ -1234,14 +1247,17 @@ function bindAsks() {
   }
 }
 let status = null, makingIt = "";
-const TODO = { write: "to write", error: "doesn't compile", fix: "fails a test", header: "needs you" };
+const TODO = { write: "to write", error: "doesn't compile", fix: "fails a test", header: "needs you", page: "page doesn't compile" };
 // What is left, across every file. Asked again after each change; an older answer that arrives late is dropped.
 async function refreshStatus() {
   const r0 = root, t = (refreshStatus.n = (refreshStatus.n || 0) + 1);
   const st = await vow.status(r0).catch(() => null);
   if (!st || t !== refreshStatus.n || r0 !== root) return;
   const was = status ? status.length : -1;
-  status = st; paintStatus(); renderCrumb();
+  status = st;
+  for (const n in help) if (!st.some(t => key(t) === n)) delete help[n];   // solved: its question goes
+  remember("asks", { ...(UI.asks || {}), [root]: help });   // the questions last between launches, per project
+  paintStatus(); renderCrumb();
   if (st.length !== was) note(st.length ? `${summary(st)}.` : "Everything is written, compiles and passes its tests.", st.length ? "" : "ok");
   if (sel === STATUS && !makingIt) renderStatus();
 }
@@ -1263,7 +1279,8 @@ function summary(st) {
   if (by("write")) parts.push(`${by("write")} ${by("write") === 1 ? "body" : "bodies"} to write`);
   if (by("error")) parts.push(`${by("error")} that ${by("error") === 1 ? "doesn't" : "don't"} compile`);
   if (by("fix")) parts.push(`${by("fix")} failing ${by("fix") === 1 ? "test" : "tests"}`);
-  const asks = st.filter(t => help[t.name]).length;
+  if (by("page")) parts.push(`the page doesn't compile (${by("page")})`);
+  const asks = st.filter(t => help[key(t)]).length;
   if (asks) parts.push(`${asks} where the model needs you`);
   if (by("header")) parts.push(`${by("header")} ${by("header") === 1 ? "header needs" : "headers need"} you`);
   return parts.join(", ");
@@ -1282,7 +1299,7 @@ function renderStatus() {
     </div>
     ${groups.map(g => `<div class="tgroup"><div class="label" style="margin:0 0 4px 10px">${esc(g)}</div>
       ${st.filter(t => t.file === g).map(t => `<div class="todo-row" data-f="${esc(t.file)}" data-n="${esc(t.name)}" data-l="${t.line}">
-        <span class="k ${help[t.name] ? "header" : t.kind}">${help[t.name] ? "needs you" : TODO[t.kind] || t.kind}</span><span class="n">${esc(t.name || `test, line ${t.line}`)}</span><span class="w" title="${esc(t.why)}">${t.kind === "write" ? "" : esc(t.why)}</span></div>${askHtml(t.name)}`).join("")}</div>`).join("")}
+        <span class="k ${help[key(t)] ? "header" : t.kind}">${help[key(t)] ? "needs you" : TODO[t.kind] || t.kind}</span><span class="n">${esc(t.name || `test, line ${t.line}`)}</span><span class="w" title="${esc(t.why)}">${t.kind === "write" ? "" : esc(t.why)}</span></div>${askHtml(key(t))}`).join("")}</div>`).join("")}
   </div>`;
   bindAsks();
   if ($("mkit")) $("mkit").onclick = makeItWork;
@@ -1295,24 +1312,77 @@ function renderStatus() {
 // Everything the model can do towards a working app, in order: write every missing body (other files first,
 // main last), then rewrite each body that doesn't compile or fails its examples. A body it can't get to pass
 // is put back as it was. Headers that need tightening are left for the person.
+async function openFile(f) { if (file !== f) { file = f; sel = null; renderCrumb(); await loadFile(); } }
+
+// Functions a todo calls come before it, so a fixed helper unblocks its callers in the same round.
+function inOrder(ts) {
+  const depth = {}, d = (n, seen) => {
+    if (n in depth) return depth[n];
+    if (seen.has(n)) return 0;
+    seen.add(n); const x = nodeOf(n);
+    return depth[n] = x ? 1 + Math.max(0, ...x.calls.map(c => d(c, seen))) : 0;
+  };
+  return [...ts].sort((a, b) => d(a.name, new Set()) - d(b.name, new Set()));
+}
+const key = (t) => t.name || `${t.file}:${t.line}`;   // a test outside any function goes by where it is
+const todoLeft = () => (status || []).filter(t => t.kind !== "header" && t.name && !help[key(t)]);
+
+// A header the model can't write to, or that doesn't hold up, goes to the person: no body can fix it.
+function headerHelp(t, why) {
+  help[t.name] = { stuck: why, plan: "", blocker: "", ask: "Tighten its header: say exactly what the result is (result == …), or fix the example that can't hold.", file: t.file, header: true };
+  note(`${t.name} needs you: its header, not its body. ${why.split("\n")[0]}`, "bad");
+}
+
+// Writes a missing body, or rewrites a failing one (keeping the old one if the new one fails too).
+async function mend(t, hint) {
+  await openFile(t.file);
+  if (t.kind === "error" && /contracts? /.test(t.why || "")) { headerHelp(t, t.why); return false; }
+  const f = fns.find(x => x.name === t.name); if (!f) return false;
+  working(`${f.unwritten ? "Writing" : "Fixing"} ${t.name} in ${t.file}`);
+  const whole = `${f.header}\n${f.body}`;
+  if (!f.unwritten) await vow.clear_body(root, file, t.name);
+  if (await writeOne(t.name, true, hint, true)) return true;
+  if (!f.unwritten) { await vow.save_fn(root, file, t.name, whole); await loadFile(); }
+  if (/^The contract/.test(failed[t.name] || "")) headerHelp(t, failed[t.name]);
+  return false;
+}
+
+// Rounds of writing and fixing while the list of what's left gets shorter, since one fix often unblocks others.
+// A body that passes its own run but stays on the list is held up by something else, so it waits.
+// When a round gets nowhere, the model debugs the deepest stuck function; only what it can't solve goes to the person.
 async function makeItWork() {
   if (makingIt || busy) return;
   await vow.checkpoint(root, "Before Make it work");
-  working("Writing the missing bodies…");
-  await writeProject(true);
-  working("Checking what's left…");
-  await refreshStatus();
-  for (const t of (status || []).filter(t => (t.kind === "fix" || t.kind === "error") && t.name)) {
-    working(`Fixing ${t.name} in ${t.file}`);
-    if (file !== t.file) { file = t.file; sel = null; renderCrumb(); await loadFile(); }
-    const f = fns.find(x => x.name === t.name); if (!f || f.unwritten) continue;
-    const whole = `${f.header}\n${f.body}`;
-    await vow.clear_body(root, file, t.name);
-    if (!(await writeOne(t.name, true))) await vow.save_fn(root, file, t.name, whole);
+  const held = new Set();
+  let mendRound = true, pageTried = false;
+  for (let step = 0; step < 16; step++) {
+    working("Checking what's left…");
+    await refreshStatus();
+    if (!todoLeft().length) {   // the logic is done: now the page, once, if it calls what main.vow doesn't have
+      const page = (status || []).filter(t => t.kind === "page");
+      if (!page.length || pageTried) break;
+      pageTried = true; working("Fixing the page…");
+      await writeUi(`Make the page compile against main.vow's functions as they are now. vowc reports:\n${page.map(t => `${t.file}:${t.line} ${t.why}`).join("\n")}\nKeep everything else the page does.`);
+      continue;
+    }
+    if (mendRound) {
+      const before = todoLeft().length, passed = [];
+      for (const t of inOrder(todoLeft().filter(t => !held.has(t.name)))) if (await mend(t)) passed.push(t.name);
+      await refreshStatus();
+      for (const n of passed) if (todoLeft().some(t => t.name === n)) held.add(n);
+      if (todoLeft().length < before) { held.clear(); continue; }
+    }
+    const t = inOrder(todoLeft().filter(t => !held.has(t.name)))[0]; if (!t) break;
+    await openFile(t.file);
+    working(`Debugging ${t.name} in ${t.file}`);
+    mendRound = await debugOne(t.name, (plan) => mend(t, plan));   // a fix gives everything else another go
+    if (mendRound) held.clear();
   }
   makingIt = ""; busyFeed(false); await refreshStatus(); refreshGit();
+  for (const t of (status || []).filter(t => !t.name && t.kind !== "page" && !help[key(t)]))   // no body to write for a test of its own: the person says which is right
+    help[key(t)] = { stuck: t.why, plan: "", blocker: "", ask: `This test in ${t.file} (line ${t.line}) fails, and it isn't any one function's. Is the test right, or the code? Say how it should read.`, file: t.file, header: true };
   const st = status || [];
-  const asks = st.filter(t => help[t.name]).length;
+  const asks = st.filter(t => help[key(t)]).length;
   if (asks) say(`${asks === 1 ? "One needs" : asks + " need"} you: the model says what it's stuck on in Where it stands.`);
   else say(!st.length ? "It works: every body written, compiling and passing. Run it, then review and commit."
     : st.every(t => t.kind === "header") ? `What's left needs you: ${summary(st)}. Open each to tighten its header.`
@@ -1801,10 +1871,11 @@ function renderChange() {
 }
 function planHtml() {
   const p = cplan, look = p.changes.reduce((a, c) => a + c.flags.length, 0);
-  if (!p.changes.length) return `<p class="sub">${esc(p.why || "No change came back.")}</p>`;
+  if (!p.changes.length && !p.files.length) return `<p class="sub">${esc(p.why || "No change came back.")}</p>`;
   return `${p.why ? `<p class="said">${esc(p.why)}</p>` : ""}
     <div class="rvsum"><span style="color:var(--${look ? "amber" : "green"})">${look ? `<b>${look}</b> ${look === 1 ? "thing" : "things"} to look at` : "no contract gets weaker"}</span><span><b>${p.changes.filter(c => c.change.kind === "new").length}</b> new</span><span><b>${p.changes.filter(c => c.change.kind === "contract").length}</b> changed</span><span><b>${p.changes.filter(c => c.change.kind === "removed").length}</b> removed</span></div>
     ${changeCards(p.changes, false)}
+    ${p.changes.length ? "" : `<p class="sub">No function's header changes: only ${p.files.map(f => esc(f.rel)).join(", ")}, outside any function (a test, say).</p>`}
     ${p.problems.length ? `<div class="seclabel">vowc still finds these in the contracts</div>${p.problems.map(x => `<div class="prob">${esc(x)}</div>`).join("")}
       <div class="acts"><div class="grow"></div><span class="sub">Contracts must compile before bodies are written. Plan it again, or say more.</span><button class="btn" id="cdrop">Drop it</button></div>`
     : `${pages.length ? `<p class="sub">Then the page: once the bodies pass, the model updates ${esc(pages.find(f => /App\.[jt]sx$/.test(f)) || "the page")} to match.</p>` : ""}<div class="acts"><span class="fits">✓ The project compiles with these contracts.</span><div class="grow"></div><button class="btn" id="cdrop">Drop it</button><button class="btn go" id="cmake">Make the change and write the bodies</button></div>`}`;
@@ -1837,11 +1908,13 @@ async function makeChange() {
   const id = await vow.checkpoint(root, `Before: ${ask.trim().slice(0, 80)}`);
   if (!await vow.apply_plan(root, p).catch(() => false)) { say("Couldn't write the change."); b.disabled = false; return; }
   const asked = ask.trim(); cplan = null; since = id;
+  for (const n in help) if (help[n].header) delete help[n];   // the headers changed: Make it work looks at them afresh
   files = await vow.files(root); renderCrumb();
   say("Contracts in. Now the bodies.");
   const want = asked; ask = "";
   await writeProject(true);
-  await writeUi(`${want}\nChange only what this asks for; keep everything else the page does.`);
+  if (p.changes.some(c => c.file === "main.vow"))   // the page calls only main.vow's functions: a change elsewhere leaves it be
+    await writeUi(`${want}\nChange only what this asks for; keep everything else the page does.`);
   setMode("review");
 }
 

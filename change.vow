@@ -13,10 +13,16 @@ fn decl_name(chunk: str) -> str uses Alloc
   example decl_name("// a pair\nstruct Pair { a: i64, }") == "Pair"
   example decl_name("const MAX: i64 = 3;") == "MAX"
   example decl_name("import \"x\";") == ""
+  example decl_name("example \"play, undo\" {\n    check true;\n}") == "example \"play, undo\""
 {
     for l in lines(chunk) {
         var t = trim(l);
         if starts_with(t, "//") or t == "" { continue; }
+        if starts_with(t, "example \"") {   // a named scenario goes by its name
+            let close = t[9..t.len].find("\"");
+            if close >= 0 { return t[0..close + 10]; }
+            return "";
+        }
         if starts_with(t, "pub ") { t = t[4..t.len]; }
         for kind in ["struct ", "union ", "const "] {
             if starts_with(t, kind) {
@@ -85,6 +91,7 @@ pub fn apply_change(old: str, reply: str) -> str uses Alloc
   example apply_change("fn a() {\n}\n\nfn b() {\n}\n", "// remove: a\n") == "fn b() {\n}\n"
   example apply_change("struct S { a: i64, }\n\nfn a() {\n}\n", "struct S { a: i64, b: i64, }\n") == "struct S { a: i64, b: i64, }\n\nfn a() {\n}\n"
   example apply_change("fn a() {\n}\n", "import \"x\";\n") == "import \"x\";\nfn a() {\n}\n"
+  example apply_change("fn a() {\n}\n\nexample \"s\" {\n    check 1 == 2;\n}\n", "example \"s\" {\n    check 1 == 1;\n}\n") == "fn a() {\n}\n\nexample \"s\" {\n    check 1 == 1;\n}\n"
   example apply_change("", "fn a() -> i64\n{\n}\n") == "fn a() -> i64\n{\n    panic(\"not written yet\");\n}\n"
 {
     var out = old;
