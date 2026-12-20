@@ -7,7 +7,7 @@ import "running";
 pub struct DraftFile { rel: str, text: str, }
 
 // The fenced blocks of a reply as (info line, code) pairs, flattened: info, code, info, code...
-fn blocks(reply: str) -> List[str] uses Alloc
+pub fn blocks(reply: str) -> List[str] uses Alloc
   example blocks("a\n```vow x.vow\nfn a() {}\n```\nb").len == 2
   example blocks("a\n```vow x.vow\nfn a() {}\n```\nb")[0] == "vow x.vow"
   example blocks("a\n```vow x.vow\nfn a() {}\n```\nb")[1] == "fn a() {}\n"

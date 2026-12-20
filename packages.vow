@@ -1,0 +1,119 @@
+// The page's npm packages: what ui/package.json lists, and which names Altar may hand to npm. All pure; the
+// npm calls themselves are in main.vow.
+
+import "project";
+
+pub struct Package { name: str, version: str, dev: bool, }
+
+fn npm_lower_or_digit(c: u8) -> bool {
+    return (c >= 97u8 and c <= 122u8) or (c >= 48u8 and c <= 57u8);
+}
+
+// - . _ ~ and lower-case letters and digits: what npm allows in a name.
+fn npm_char(c: u8) -> bool {
+    return npm_lower_or_digit(c) or c == 45u8 or c == 46u8 or c == 95u8 or c == 126u8;
+}
+
+// A version or range after the @: letters, digits and . ^ ~ - + *.
+fn npm_version_char(c: u8) -> bool {
+    return npm_lower_or_digit(c) or (c >= 65u8 and c <= 90u8) or c == 46u8 or c == 94u8 or c == 126u8 or c == 45u8 or c == 43u8 or c == 42u8;
+}
+
+fn npm_piece_ok(p: str) -> bool {
+    if p.len == 0 or not npm_lower_or_digit(p[0]) { return false; }
+    for i in 0..p.len { if not npm_char(p[i]) { return false; } }
+    return true;
+}
+
+// An npm package from the registry, by name, with an optional version or range after @. Nothing else gets to
+// npm: no paths, URLs, git sources, flags or shell characters.
+pub fn npm_name_ok(spec: str) -> bool
+  example npm_name_ok("chart.js")
+  example npm_name_ok("@types/react")
+  example npm_name_ok("react-dom@19")
+  example npm_name_ok("@tanstack/react-query@^5.0.0")
+  example not npm_name_ok("")
+  example not npm_name_ok("a b")
+  example not npm_name_ok("x;rm")
+  example not npm_name_ok("../evil")
+  example not npm_name_ok("https://x.com/a.tgz")
+  example not npm_name_ok("Upper")
+  example not npm_name_ok("-g")
+  example not npm_name_ok("@scope")
+  example not npm_name_ok("react@")
+{
+    if spec.len == 0 or spec.len > 214 { return false; }
+    var from = 0;
+    if spec[0] == 64u8 { from = 1; }
+    let at = find(spec[from..spec.len], "@");
+    var end = spec.len;
+    if at >= 0 {
+        end = from + at;
+        let version = spec[end + 1..spec.len];
+        if version.len == 0 { return false; }
+        for i in 0..version.len { if not npm_version_char(version[i]) { return false; } }
+    }
+    let name = spec[0..end];
+    if from == 1 {
+        let sl = find(name, "/");
+        if sl < 0 { return false; }
+        return npm_piece_ok(name[1..sl]) and npm_piece_ok(name[sl + 1..name.len]);
+    }
+    return npm_piece_ok(name);
+}
+
+// The name of a package spec without its version: "react@19" is react, "@types/react@19" is @types/react.
+pub fn bare_name(spec: str) -> str uses Alloc
+  example bare_name("react@19") == "react"
+  example bare_name("@types/react@^19") == "@types/react"
+  example bare_name("chart.js") == "chart.js"
+{
+    var from = 0;
+    if spec.len > 0 and spec[0] == 64u8 { from = 1; }
+    let at = find(spec[from..spec.len], "@");
+    if at < 0 { return spec[0..spec.len]; }
+    return spec[0..from + at];
+}
+
+// The packages the model asks for in a reply, in ```packages blocks, one per line. Only names npm_name_ok
+// passes, each once.
+pub fn package_names(reply: str) -> List[str] uses Alloc
+  example package_names("```packages\nchart.js\n@types/react@19\n```").len == 2
+  example package_names("```packages\nchart.js\nchart.js\nx;rm\n\n```").len == 1
+  example package_names("```tsx ui/src/App.tsx\nx\n```").len == 0
+{
+    var out = list(str);
+    let bs = blocks(reply);
+    var i = 0;
+    while i + 1 < bs.len {
+        if trim(bs[i]) == "packages" {
+            for line in lines(bs[i + 1]) {
+                let n = trim(line);
+                var seen = false;
+                for o in out { if o == n { seen = true; } }
+                if npm_name_ok(n) and not seen { out.push(n); }
+            }
+        }
+        i += 2;
+    }
+    return out;
+}
+
+fn section(pkg: str, key: str, dev: bool, mut out: List[Package]) uses Alloc {
+    for k in json_keys(pkg, key) {
+        out.push(Package { name: k, version: json_str(pkg, f"{key}.{k.replace(".", "\\.")}", ""), dev: dev, });
+    }
+}
+
+// What a package.json lists: its dependencies, then its devDependencies.
+pub fn package_list(pkg: str) -> List[Package] uses Alloc
+  example package_list("{\"dependencies\": {\"react\": \"^19\"}, \"devDependencies\": {\"esbuild\": \"0.28\"}}").len == 2
+  example package_list("{\"dependencies\": {\"react\": \"^19\"}}")[0].version == "^19"
+  example package_list("{\"devDependencies\": {\"esbuild\": \"0.28\"}}")[0].dev
+  example package_list("").len == 0
+{
+    var out = list(Package);
+    section(pkg, "dependencies", false, out);
+    section(pkg, "devDependencies", true, out);
+    return out;
+}

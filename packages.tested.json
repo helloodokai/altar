@@ -1,0 +1,403 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "packages.vow": "de3faa3b94a797999eff8adac7f44bca0ddd54bf4116e27a4f13a8654c4c875a",
+  "project.vow": "0fc00ae70d3dfbf999c8b558a3d3c161d6b3e1124842cef054d3c2a6f3f281ac",
+  "reading.vow": "45937d023e0675df626374087054cda8e7f43c2e1de5dc8fe482e9f93994a243",
+  "running.vow": "b96d03fa1377035f8f1abf8ec90c020483cb9051a59b49138d5ade3dbff8ba3e",
+  "parts.vow": "3819e2b43e68047c5db13a8e19c5a03a810fb996aa97a7e90d1ab904f36c6e89"
+ },
+ "fns": {
+  "npm_name_ok": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 13
+  },
+  "bare_name": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "package_names": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "package_list": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "blocks": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "draft_files": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "page_blocks": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "merge_files": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "draft_policy": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "project_name_ok": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "plan_errors": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "text_hash": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "safe_rel": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 9
+  },
+  "branch_ok": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 7
+  },
+  "strength_of": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "power_lines": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "commit_message": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "problems": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "draft_problems": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "fix_words": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "base_name": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "has_error": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "body_from": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "clause_from": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "model_name": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "fails_for": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "checks": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "model_names": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "failures_of": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "called_wrong": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "structs_misused": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "decl_of": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "fenced": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "next_lines": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "fn_from": {
+   "file": "reading.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "crash_of": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "last_index": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "first_url": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "test_marks": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "nodes_of": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "effects_of": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "calls_in": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "word_start": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "word_char": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "keyword": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "has_word": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "hits_in": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "holds": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "checkpoint_id": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "page_rel": {
+   "file": "running.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 9
+  },
+  "fn_name": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "brace_delta": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "opens_body": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "parts": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "find_part": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "join_lines": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "header_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "body_of": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "put": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "add_header": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "unwritten": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "fn_at_line": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 6
+  },
+  "put_fn": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "put_fn_at": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "fn_text": {
+   "file": "parts.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  }
+ }
+}

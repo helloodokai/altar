@@ -15,6 +15,7 @@ import "vocab";
 import "running";
 import "change";
 import "ship";
+import "packages";
 
 // ollama: where Ollama, or any server that speaks its OpenAI-style API, answers; "" is this computer.
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, ollama: str, }
@@ -429,7 +430,7 @@ pub fn write_page(root: str, rel: str, want: str, text: str) -> Draft uses Env, 
 }
 
 // What the model drafted for the page, as files, and what vowc (and tsc) say about them together.
-pub struct PageDraft { files: List[DraftFile], problems: List[Problem], }
+pub struct PageDraft { files: List[DraftFile], problems: List[Problem], packages: List[str], }
 
 // The model builds or changes the page in parts: one React component per file in ui/src/components, App.tsx only
 // putting them together, against the app's pub functions as vowc types them (ui/vow.d.ts). It sees every page
@@ -442,23 +443,67 @@ pub fn write_ui(root: str, want: str) -> PageDraft uses Env, Fs, Proc, Model, Al
     let types = try_read_file(f"{dir}/ui/vow.d.ts", "");
     var now = "";
     for f in page_files(root) { now = f"{now}{f}:\n```\n{capped(read_file(f"{root}/{f}"), 5000)}\n```\n\n"; }
-    let system = "You write the page of a desktop app in React and TypeScript. The app's logic is Vow code; the page reaches it only through the global `vow` object declared in vow.d.ts, and every call returns a Promise. Use only what vow.d.ts declares, with the types it gives (Vow.Name for the app's structs); never fetch or reach anything else. Build the page in parts: one component per file in ui/src/components (Score.tsx exports function Score), each doing one thing and calling only the vow functions it needs, with its props typed; ui/src/App.tsx only imports the parts and lays them out. A new part of the page is a new file, not more of App. Keep the page plain, calm and usable: readable type, generous spacing, clear states for loading, empty and errors. Styles go in the <style> of ui/index.html (send it whole if you change it). The window follows the system's light or dark mode: use the system colours (Canvas, CanvasText, AccentColor, GrayText) or currentColor, never fixed text or background colours. Reply with one fenced block per file you add or change, its path after the language, like ```tsx ui/src/components/Score.tsx, each the whole file. Leave out files that stay the same.";
-    let ask = f"vow.d.ts (the app's functions, typed for the page):\n```ts\n{types}\n```\n\nThe page now:\n{now}What the person wants:\n{want}";
+    let system = "You write the page of a desktop app in React and TypeScript. The app's logic is Vow code; the page reaches it only through the global `vow` object declared in vow.d.ts, and every call returns a Promise. Use only what vow.d.ts declares, with the types it gives (Vow.Name for the app's structs); never fetch or reach anything else. Build the page in parts: one component per file in ui/src/components (Score.tsx exports function Score), each doing one thing and calling only the vow functions it needs, with its props typed; ui/src/App.tsx only imports the parts and lays them out. A new part of the page is a new file, not more of App. Keep the page plain, calm and usable: readable type, generous spacing, clear states for loading, empty and errors. Styles go in the <style> of ui/index.html (send it whole if you change it). The window follows the system's light or dark mode: use the system colours (Canvas, CanvasText, AccentColor, GrayText) or currentColor, never fixed text or background colours. An npm package is fine when it saves real work (a chart, a date picker, markdown): name each one it needs that isn't installed yet in a ```packages block, one per line, and it is installed before your files are checked. Never add one for what a few lines do. Reply with one fenced block per file you add or change, its path after the language, like ```tsx ui/src/components/Score.tsx, each the whole file. Leave out files that stay the same.";
+    var have = "";
+    for p in packages(root) { have = f"{have}{p.name} {p.version}\n"; }
+    let ask = f"vow.d.ts (the app's functions, typed for the page):\n```ts\n{types}\n```\n\nInstalled packages:\n{have}\nThe page now:\n{now}What the person wants:\n{want}";
     let r = ask_model(s, system, ask);
-    if not r.ok { return PageDraft { files: none, problems: list(Problem), }; }
+    if not r.ok { return PageDraft { files: none, problems: list(Problem), packages: list(str), }; }
     var fs = page_blocks(r.text);
-    if fs.len == 0 { return PageDraft { files: none, problems: list(Problem), }; }
+    if fs.len == 0 { return PageDraft { files: none, problems: list(Problem), packages: list(str), }; }
+    var added = install_new(root, package_names(r.text));
     var ps = ui_problems(s, root, fs);
     if has_error(ps) {
         var said = "";
         for p in ps { if starts_with(p.code, "E") { said = f"{said}{p.code} line {p.line}: {p.msg}\n"; } }
         let again = ask_model(s, system, f"{ask}\n\nYou sent:\n{r.text}\n\nvowc check found these:\n{said}Fix them and send the files again.");
         if again.ok and page_blocks(again.text).len > 0 {
+            for n in install_new(root, package_names(again.text)) { added.push(n); }
             fs = merge_files(fs, page_blocks(again.text));
             ps = ui_problems(s, root, fs);
         }
     }
-    return PageDraft { files: fs, problems: ps, };
+    return PageDraft { files: fs, problems: ps, packages: added, };
+}
+
+// What npm said, and whether it worked.
+pub struct Npm { ok: bool, log: str, }
+
+// The page's packages, as ui/package.json lists them.
+pub fn packages(root: str) -> List[Package] uses Fs(read), Alloc {
+    return package_list(try_read_file(f"{root}/ui/package.json", ""));
+}
+
+fn npm(root: str, args: str) -> Npm uses Env, Proc, Alloc {
+    let out = sh(f"cd {shell_quote(f"{root}/ui")} && npm {args} --no-fund --no-audit 2>&1");
+    return Npm { ok: last_status() == 0, log: trim(out), };
+}
+
+// Adds a package from the npm registry to the page: a name, with a version after @ if wanted.
+pub fn add_package(root: str, spec: str) -> Npm uses Env, Fs, Proc, Alloc {
+    let n = trim(spec);
+    if not npm_name_ok(n) { return Npm { ok: false, log: "That isn't an npm package name: lower-case letters, digits and - . _, a @scope/ if it has one, a version after @.", }; }
+    if not file_exists(f"{root}/ui/package.json") { return Npm { ok: false, log: "This app has no page yet.", }; }
+    return npm(root, f"install {shell_quote(n)}");
+}
+
+// Takes a package out of the page.
+pub fn remove_package(root: str, name: str) -> Npm uses Env, Fs, Proc, Alloc {
+    if not npm_name_ok(name) or bare_name(name) != name { return Npm { ok: false, log: "That isn't an installed package's name.", }; }
+    if not file_exists(f"{root}/ui/package.json") { return Npm { ok: false, log: "This app has no page yet.", }; }
+    return npm(root, f"uninstall {shell_quote(name)}");
+}
+
+// Installs the packages the model asked for that the page doesn't have yet; the ones it installed.
+fn install_new(root: str, want: List[str]) -> List[str] uses Env, Fs, Proc, Alloc {
+    var got = list(str);
+    let have = packages(root);
+    for w in want {
+        var there = false;
+        for p in have { if p.name == bare_name(w) { there = true; } }
+        if not there and add_package(root, w).ok { got.push(bare_name(w)); }
+    }
+    return got;
 }
 
 fn ui_problems(s: Settings, root: str, fs: List[DraftFile]) -> List[Problem] uses Env, Fs, Proc, Alloc {
