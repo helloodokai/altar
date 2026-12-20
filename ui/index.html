@@ -15,7 +15,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; cursor: default;
     -webkit-user-select: none; user-select: none; -webkit-font-smoothing: antialiased; }
-  body { display: grid; grid-template-rows: auto 1fr; }
+  body { display: grid; grid-template-rows: auto 1fr auto; }
   [hidden] { display: none !important; }
   #stage { min-height: 0; overflow: hidden; }
   #filebox { margin-bottom: 18px; }
@@ -212,9 +212,21 @@
   .comment { background: var(--panel); border: 1px solid var(--line); padding: 9px 11px; margin-top: 8px; font-size: 12.5px; }
   .comment .who { color: var(--mute); font-size: 11.5px; margin-bottom: 3px; }
   .comment .who span { color: var(--green); font-family: var(--mono); cursor: pointer; }
-  .say { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 10px); opacity: 0; background: var(--raise);
-    border: 1px solid var(--faint); padding: 8px 14px; font-size: 12.5px; transition: all .25s; pointer-events: none; max-width: 70vw; }
-  .say.on { opacity: 1; transform: translate(-50%, 0); }
+  /* the commentary: what Altar and the model are doing, newest line in the bar along the bottom, the rest above it */
+  .feed { border-top: 1px solid var(--line); background: var(--bg); position: relative; font-size: 12px; }
+  .feed .now { display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 16px; color: var(--soft); cursor: pointer; }
+  .feed .now:hover { color: var(--ink); }
+  .feed .now .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed .now .at { margin-left: auto; color: var(--mute); font-size: 11px; flex: none; }
+  .feed .sd { width: 6px; height: 6px; flex: none; background: var(--mute); transition: background .3s; }
+  .feed.live .sd { background: var(--green); animation: breathe 1.2s ease-in-out infinite; }
+  .feed.fresh .now .t { color: var(--ink); }
+  .feed .log { position: absolute; left: 0; right: 0; bottom: 28px; max-height: 0; overflow: hidden; background: var(--panel);
+    border-top: 1px solid transparent; transition: max-height .24s cubic-bezier(.2,.7,.2,1), border-color .24s; z-index: 30; }
+  .feed.open .log { max-height: 40vh; overflow-y: auto; border-color: var(--line); }
+  .feed .log div { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 4px 16px; color: var(--soft); -webkit-user-select: text; user-select: text; }
+  .feed .log div span:first-child { color: var(--mute); font-family: var(--mono); font-size: 11px; }
+  .feed .log div.bad span:last-child { color: var(--red); } .feed .log div.ok span:last-child { color: var(--green); }
 
   /* the first screen */
   .welcome { display: grid; place-items: center; height: 100%; text-align: center; }
@@ -453,7 +465,8 @@
     <div class="about"><span><b>Altar <span id="ver"></span></b> <span id="upd"></span></span><div class="grow"></div><button class="ghost" id="chk">Check for updates</button></div>
   </div>
 </div>
-<div class="say" id="say"></div>
+<div class="feed" id="feed"><div class="log" id="feedlog"></div>
+  <div class="now" id="feednow" title="What Altar has been doing"><i class="sd"></i><span class="t" id="feedt">Ready.</span><span class="at" id="feedat"></span></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -481,7 +494,23 @@ async function paintKept(bump) {
   if (bump) { k.classList.remove("bump"); void k.offsetWidth; k.classList.add("bump"); }
 }
 
-function say(text) { const s = $("say"); s.textContent = text; s.classList.add("on"); clearTimeout(say.t); say.t = setTimeout(() => s.classList.remove("on"), 4200); }
+// The commentary: every step Altar and the model take, newest in the bar along the bottom; click it for the rest.
+const feed = [];
+function note(text, tone) {
+  if (!text) return;
+  const at = new Date().toTimeString().slice(0, 8);
+  feed.push({ at, text: String(text), tone: tone || "" }); if (feed.length > 300) feed.shift();
+  $("feedt").textContent = text; $("feedat").textContent = at;
+  const f = $("feed"); f.classList.add("fresh"); clearTimeout(note.t); note.t = setTimeout(() => f.classList.remove("fresh"), 4000);
+  if (f.classList.contains("open")) paintFeed();
+}
+function paintFeed() {
+  const l = $("feedlog");
+  l.innerHTML = feed.map(x => `<div class="${x.tone}"><span>${x.at}</span><span>${esc(x.text)}</span></div>`).join("");
+  l.scrollTop = l.scrollHeight;
+}
+function busyFeed(on) { $("feed").classList.toggle("live", !!on); }
+const say = (text) => note(text, /^(Done|Every|It works|Installed|Removed)|passes check/.test(text) ? "ok" : /not written|Stopped|failed|didn't/.test(text) ? "bad" : "");
 
 /* ---- highlighting ---- */
 const KW = /^(pub|fn|uses|requires|ensures|example|return|let|var|if|else|for|while|in|and|or|not|match|struct|union|const|import|as|old|result|true|false)$/;
@@ -829,7 +858,7 @@ function showMarks() {
 vow.on(t => {
   const m = JSON.parse(t);
   if (m.writing !== undefined) { live[m.writing] = m.text; const el = $("live"); if (el && sel === m.writing) { el.textContent = m.text; el.scrollTop = el.scrollHeight; } }
-  else if (m.tried !== undefined && tries[m.tried]) { tries[m.tried].push({ ok: false, why: m.why, body: m.body }); tries[m.tried].fresh = true; live[m.tried] = ""; if (sel === m.tried && mode === "write") renderMain(); renderList(); }
+  else if (m.tried !== undefined && tries[m.tried]) { note(`${m.tried}: try ${tries[m.tried].length + 1} didn't pass. ${String(m.why || "").split("\n")[0]}`, "bad"); tries[m.tried].push({ ok: false, why: m.why, body: m.body }); tries[m.tried].fresh = true; live[m.tried] = ""; if (sel === m.tried && mode === "write") renderMain(); renderList(); }
 });
 
 function renderList() {
@@ -1126,8 +1155,9 @@ async function writeOne(name, inBatch) {
   if (busy) return;
   if (!inBatch) await vow.checkpoint(root, `Before the model wrote ${name}`);
   busy = name; tries[name] = []; live[name] = ""; delete edits[name]; renderList(); if (sel === name) renderMain();
+  note(`Writing ${name} in ${file}…`); busyFeed(true);
   const w = await vow.write_body(root, file, name).catch(e => ({ ok: false, why: String(e), misses: [] }));
-  busy = "";
+  busy = ""; if (!makingIt) busyFeed(false);
   delete live[name];
   tries[name] = [...(w.misses || []).map(m => ({ ok: false, why: m.why, body: m.body })), ...(w.ok ? [{ ok: true }] : [])]; tries[name].fresh = true;
   if (w.ok) { delete failed[name]; say(`${name}: passes check and test (${w.tries} ${w.tries === 1 ? "try" : "tries"}).${w.why ? " " + w.why : ""}`); paintKept(true); }
@@ -1161,10 +1191,12 @@ async function refreshStatus() {
   const r0 = root, t = (refreshStatus.n = (refreshStatus.n || 0) + 1);
   const st = await vow.status(r0).catch(() => null);
   if (!st || t !== refreshStatus.n || r0 !== root) return;
+  const was = status ? status.length : -1;
   status = st; paintStatus(); renderCrumb();
+  if (st.length !== was) note(st.length ? `${summary(st)}.` : "Everything is written, compiles and passes its tests.", st.length ? "" : "ok");
   if (sel === STATUS && !makingIt) renderStatus();
 }
-function working(text) { makingIt = text; paintStatus(); if (sel === STATUS) renderStatus(); }
+function working(text) { makingIt = text; busyFeed(!!text); if (text) note(text); paintStatus(); if (sel === STATUS) renderStatus(); }
 function paintStatus() {
   const b = $("statb"); if (!root) return;
   b.hidden = false; b.className = "pill";
@@ -1225,7 +1257,7 @@ async function makeItWork() {
     await vow.clear_body(root, file, t.name);
     if (!(await writeOne(t.name, true))) await vow.save_fn(root, file, t.name, whole);
   }
-  makingIt = ""; await refreshStatus(); refreshGit();
+  makingIt = ""; busyFeed(false); await refreshStatus(); refreshGit();
   const st = status || [];
   say(!st.length ? "It works: every body written, compiling and passing. Run it, then review and commit."
     : st.every(t => t.kind === "header") ? `What's left needs you: ${summary(st)}. Open each to tighten its header.`
@@ -1487,9 +1519,10 @@ function paintRun() {
 }
 
 async function runApp() {
-  const b = $("runb"); b.textContent = "Building…"; b.classList.add("busy");
+  const b = $("runb"); b.textContent = "Building…"; b.classList.add("busy"); note("Building the app and starting it…"); busyFeed(true);
   run = await vow.run_start(root).catch(e => ({ running: false, built: false, log: String(e), url: "", crash: { file: "" }, fn_name: "" }));
-  b.classList.remove("busy"); paintRun(); go(RUN); watchRun(true);
+  b.classList.remove("busy"); busyFeed(false); paintRun(); go(RUN); watchRun(true);
+  note(!run.built ? "It did not build: the run page has the log." : "Running.", run.built ? "ok" : "bad");
 }
 
 // Reads what the app printed every second while it runs, and opens its address the first time it prints one.
@@ -1498,7 +1531,7 @@ function watchRun(fresh) {
   const tick = async () => {
     const was = run;
     run = await vow.run_view(root).catch(() => run);
-    if (run.url && !opened) { opened = true; vow.open_link(run.url); }
+    if (run.url && !opened) { opened = true; vow.open_link(run.url); note(`Running at ${run.url}`, "ok"); }
     if (run.crash.file && !(was && was.crash.file)) say(`The app stopped: ${run.crash.msg}`);
     paintRun(); if (sel === RUN) renderRun();
     if (!run.running) clearInterval(watchRun.t);
@@ -1923,6 +1956,7 @@ $("chk").onclick = () => latest ? installUpdate() : checkUpdate(false);
 function paintModel() { $("model").textContent = S.model; }
 $("model").onclick = openSettings;
 $("statb").onclick = () => go(STATUS);
+$("feednow").onclick = () => { const f = $("feed"); f.classList.toggle("open"); if (f.classList.contains("open")) paintFeed(); };
 $("runb").onclick = () => run && run.running ? go(RUN) : runApp();   // every file's unwritten bodies, main last
 
 addEventListener("keydown", (e) => {
