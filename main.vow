@@ -13,6 +13,7 @@ import "project";
 import "review";
 import "vocab";
 import "running";
+import "change";
 
 // ollama: where Ollama, or any server that speaks its OpenAI-style API, answers; "" is this computer.
 pub struct Settings { provider: str, model: str, vowc: str, root: str, record: bool, ollama: str, }
@@ -24,7 +25,7 @@ pub struct Check { name: str, state: str, }
 pub struct ProjectDraft { files: List[DraftFile], rules: List[Rule], words: List[str], problems: List[str], why: str, }
 pub struct PolicyView { exists: bool, rules: List[Rule], words: List[str], breaches: List[Breach], }
 pub struct Comment { file: str, fn_name: str, who: str, body: str, }
-pub struct Changed { file: str, change: FnChange, may: str, tests: str, header_diff: List[DiffLine], body_diff: List[DiffLine], }
+pub struct Changed { file: str, change: FnChange, may: str, tests: str, header_diff: List[DiffLine], body_diff: List[DiffLine], flags: List[str], }
 pub struct Git { repo: bool, branch: str, base: str, changed: i64, power: List[str], message: str, }
 // The project on GitHub, through the gh program: slower to ask than git, so the page asks less often.
 pub struct Hub { gh: bool, remote: bool, pr_url: str, pr_title: str, checks: List[Check], comments: List[Comment], }
@@ -475,7 +476,7 @@ pub struct Checkpoint { id: str, label: str, when: str, }
 
 fn checkpoint_dir(root: str) -> str uses Env, Alloc { return f"{settings_path()}-checkpoints/{text_hash(root)}"; }
 
-// Copies the project's Vow files and policy aside before an agent changes them, under label.
+// Copies the project's Vow files, policy and page files aside before an agent changes them, under label.
 pub fn checkpoint(root: str, label: str) -> str uses Env, Fs, Clock, Alloc {
     let when = now_local();
     let id = replace(replace(when, " ", "_"), ":", "-");
@@ -486,6 +487,10 @@ pub fn checkpoint(root: str, label: str) -> str uses Env, Fs, Clock, Alloc {
         write_file(path_of(dir, f), read_file(path_of(root, f)));
     }
     if file_exists(policy_path(root)) { write_file(policy_path(dir), read_file(policy_path(root))); }
+    for f in page_files(root) {
+        let m = make_dir(f"{dir}/{folder_of(f)}");
+        write_file(f"{dir}/{f}", read_file(f"{root}/{f}"));
+    }
     write_file(f"{dir}/.label", f"{when}\n{label}");
     return id;
 }
@@ -513,6 +518,10 @@ pub fn restore(root: str, id: str) -> bool uses Env, Fs, Clock, Alloc
     let kept = checkpoint(root, "Before an undo");
     for f in files(dir) { write_file(path_of(root, f), read_file(path_of(dir, f))); }
     if file_exists(policy_path(dir)) { write_file(policy_path(root), read_file(policy_path(dir))); }
+    for f in page_files(dir) {
+        let m = make_dir(f"{root}/{folder_of(f)}");
+        write_file(f"{root}/{f}", read_file(f"{dir}/{f}"));
+    }
     return true;
 }
 
@@ -1005,6 +1014,117 @@ fn plan_check(s: Settings, fs: List[DraftFile], policy: str) -> List[str] uses E
     return errs;
 }
 
+// ---- change requests ---------------------------------------------------------------
+
+// A change the model proposes, contract first: every file it touches as it would be, the policy if that must
+// change ("" if not), and what changed, function by function, for the person to read before any body is written.
+pub struct ChangePlan { files: List[DraftFile], policy: str, changes: List[Changed], problems: List[str], why: str, }
+
+// The project's files with the model's reply laid over them; only those it changed.
+fn changed_files(root: str, reply: str) -> List[DraftFile] uses Fs(read), Alloc {
+    var out = list(DraftFile);
+    for b in draft_files(reply) {
+        if not safe_rel(b.rel) { continue; }
+        let was = try_read_file(path_of(root, b.rel), "");
+        let now = apply_change(was, b.text);
+        if now != was { out.push(DraftFile { rel: b.rel, text: now, }); }
+    }
+    return out;
+}
+
+// The whole project as it would be with these files changed, for vowc to check together.
+fn with_files(root: str, fs: List[DraftFile]) -> List[DraftFile] uses Fs(read), Alloc {
+    var out = list(DraftFile);
+    var done = map(str, bool);
+    for f in fs { out.push(f); done.set(f.rel, true); }
+    for f in files(root) { if not done.has(f) { out.push(DraftFile { rel: f, text: read_file(path_of(root, f)), }); } }
+    return out;
+}
+
+// The model plans a change to the project from what the person asks: new and changed headers, removed functions,
+// and the policy if it must allow more. The plan has to compile before the person sees it; nothing is written.
+pub fn plan_change(root: str, want: str) -> ChangePlan uses Env, Fs, Proc, Model, Alloc {
+    let s = settings();
+    var project = "";
+    for f in files(root) { project = f"{project}```vow {f}\n{capped(read_file(path_of(root, f)), 8000)}\n```\n\n"; }
+    let policy = try_read_file(policy_path(root), "");
+    var page = "";
+    let mp = main_page(root);
+    if mp != "" { page = f"The app's page, {mp}, calls the pub functions of main.vow through `vow`; Altar updates it after your change, so leave it out of your reply:\n```\n{capped(read_file(f"{root}/{mp}"), 6000)}\n```\n\n"; }
+    var rule = "";
+    if mp != "" { rule = " This app has a page: the page calls main.vow's pub functions, so what the page needs is a pub function there with plain parameters and result. Never add a fn main to an app with a page: the app closes as soon as main returns."; }
+    let system = f"You change Vow projects, contract first. The person says what they want changed; you decide which functions to add, which headers to change and which functions to remove, keeping each function small and single-purpose. Reply with one fenced block per file you change, its path after the language, like ```vow main.vow, holding only: each function you add or change, as its doc comment and header (the fn line, its uses clause with only the effects it needs, and the requires, ensures and at least two example clauses with the edge cases) with the body {{\n    panic(\"not written yet\");\n}}; any struct, union, const or import the change needs; and a line // remove: NAME for each function to take out. Leave every other function out of your reply: it stays as it is. Give a function whose header stays the same that body only if its own body must change for what is asked (main wiring in a new part, say). A new file is a block with its new path. Write an ensures only when it says exactly what the result is with cheap pure arithmetic or comparisons; otherwise let the examples pin the result. A function that touches files, the network, a database or a model has no examples and does nothing but that; the logic around it is pure functions with examples. If the program must be allowed more than the policy allows, add one ```policy block with the whole new policy. Before the blocks, say in one or two plain sentences what you will change.{rule}\n\nThe Vow guide:\n{guide(root, s)}";
+    let ask = f"The project:\n{project}{page}The policy (vow.policy):\n```policy\n{policy}\n```\n\nWhat the person wants changed:\n{want}";
+    let was = think_briefly(s);
+    var r = ask_model(s, system, ask);
+    if not r.ok { let back = model_set("extra", was); return ChangePlan { files: list(DraftFile), policy: "", changes: list(Changed), problems: list(str), why: r.text, }; }
+    let said = trim(prose_of(r.text));   // what it set out to do, before any round of fixes
+    var fs = changed_files(root, r.text);
+    var newp = draft_policy(r.text);
+    var errs = plan_check(s, with_files(root, fs), plan_policy(policy, newp));
+    var round = 0;
+    while errs.len > 0 and round < 2 {   // the contracts must compile before anyone reviews them
+        round += 1;
+        let again = ask_model(s, system, f"{ask}\n\nYour change:\n{r.text}\n\nWith it, vowc check finds these errors in the project:\n{join(errs, "\n")}\nFix them and reply with your whole change again, in the same form.");
+        if not again.ok or changed_files(root, again.text).len == 0 { break; }
+        r = again;
+        fs = changed_files(root, r.text);
+        if draft_policy(r.text) != "" { newp = draft_policy(r.text); }
+        errs = plan_check(s, with_files(root, fs), plan_policy(policy, newp));
+    }
+    let back = model_set("extra", was);
+    var changes = list(Changed);
+    for f in fs {
+        for c in fn_changes(try_read_file(path_of(root, f.rel), ""), f.text) { changes.push(changed_of(f.rel, c, "", "none")); }
+    }
+    if newp != "" and trim(newp) != trim(policy) { changes.push(policy_change(policy, newp)); }
+    else { newp = ""; }
+    var why = said;
+    if fs.len == 0 and newp == "" { why = f"The model proposed no change. {why}"; }
+    return ChangePlan { files: fs, policy: newp, changes: changes, problems: errs, why: why, };
+}
+
+// The policy a plan is checked against: the model's new one, or the project's own.
+fn plan_policy(now: str, proposed: str) -> str
+  example plan_policy("allow Io;", "") == "allow Io;"
+  example plan_policy("allow Io;", "allow Io;\nallow Net;") == "allow Io;\nallow Net;"
+{
+    if proposed != "" { return proposed; }
+    return now;
+}
+
+// What the model said before its first fenced block.
+fn prose_of(reply: str) -> str uses Alloc
+  example prose_of("I'll add a total.\n```vow main.vow\nfn a() {\n}\n```") == "I'll add a total.\n"
+  example prose_of("```vow\n```") == ""
+{
+    let at = find(reply, "```");
+    if at < 0 { return reply; }
+    return reply[0..at];
+}
+
+// The page file a change request updates: the React App, else the first script or page.
+pub fn main_page(root: str) -> str uses Fs(read), Alloc {
+    let ps = page_files(root);
+    for f in ps { if ends_with(f, "/App.tsx") or ends_with(f, "/App.jsx") { return f; } }
+    for f in ps { if ends_with(f, ".tsx") or ends_with(f, ".ts") or ends_with(f, ".jsx") or ends_with(f, ".js") { return f; } }
+    for f in ps { if ends_with(f, ".html") { return f; } }
+    return "";
+}
+
+// Writes an accepted plan into the project: its files and, if it has one, its policy.
+pub fn apply_plan(root: str, plan: ChangePlan) -> bool uses Fs, Alloc {
+    for f in plan.files {
+        if not safe_rel(f.rel) { return false; }
+    }
+    for f in plan.files {
+        if folder_of(f.rel) != "" { let m = make_dir(f"{root}/{folder_of(f.rel)}"); }
+        write_file(path_of(root, f.rel), f.text);
+    }
+    if plan.policy != "" { write_file(policy_path(root), plan.policy); }
+    return true;
+}
+
 // Where new projects go until the person picks somewhere else: a Vow folder in their home.
 pub fn default_parent() -> str uses Env, Alloc {
     var home = env("HOME", "");
@@ -1185,13 +1305,21 @@ pub fn merge_pr(root: str) -> str uses Proc, Alloc {
 
 // Every function changed since the last commit, with what it may do and whether its tests pass:
 // what a person reads before they commit what the model wrote. tests is "pass", "fail" or "none".
-pub fn review(root: str) -> List[Changed] uses Env, Fs(read), Proc, Alloc {
+// What changed in the project since a checkpoint (since), or since the last commit when since is "", function by
+// function with what each changed contract means, and the policy's change.
+pub fn review(root: str, since: str) -> List[Changed] uses Env, Fs(read), Proc, Alloc {
     let s = settings();
     var out = list(Changed);
+    let base = f"{checkpoint_dir(root)}/{since}";
+    if since != "" and not (checkpoint_id(since) and is_dir(base)) { return out; }
     for f in files(root) {
         let now = read_file(path_of(root, f));
-        var was = git(root, f"show HEAD:{shell_quote(f)}");
-        if last_status() != 0 { was = ""; }
+        var was = "";
+        if since != "" { was = try_read_file(path_of(base, f), ""); }
+        else {
+            was = git(root, f"show HEAD:{shell_quote(f)}");
+            if last_status() != 0 { was = ""; }
+        }
         let cs = fn_changes(was, now);
         if cs.len == 0 { continue; }
         let tested = sh(vowc_cmd(s, f"test {shell_quote(path_of(root, f))}"));
@@ -1206,11 +1334,44 @@ pub fn review(root: str) -> List[Changed] uses Env, Fs(read), Proc, Alloc {
                 if x.n_examples > 0 or x.n_ensures > 0 { tests = "pass"; }
             }
             if fails_for(tested, c.name) { tests = "fail"; }
-            out.push(Changed { file: f, change: c, may: may, tests: tests,
-                               header_diff: line_diff(c.old_header, c.header), body_diff: line_diff(c.old_body, c.body), });
+            out.push(changed_of(f, c, may, tests));
+        }
+    }
+    let now_policy = try_read_file(policy_path(root), "");
+    var was_policy = "";
+    if since != "" { was_policy = try_read_file(policy_path(base), ""); }
+    else {
+        was_policy = git(root, "show HEAD:vow.policy");
+        if last_status() != 0 { was_policy = ""; }
+    }
+    if trim(was_policy) != trim(now_policy) { out.push(policy_change(was_policy, now_policy)); }
+    for f in page_files(root) {
+        let now = read_file(f"{root}/{f}");
+        var was = "";
+        if since != "" { was = try_read_file(f"{base}/{f}", ""); }
+        else {
+            was = git(root, f"show HEAD:{shell_quote(f)}");
+            if last_status() != 0 { was = ""; }
+        }
+        if was != now {
+            let c = FnChange { name: f, kind: "page", old_header: "", header: "", old_body: was, body: now, };
+            out.push(Changed { file: "the page", change: c, may: "", tests: "none", header_diff: list(DiffLine), body_diff: line_diff(was, now), flags: list(str), });
         }
     }
     return out;
+}
+
+fn changed_of(file: str, c: FnChange, may: str, tests: str) -> Changed uses Alloc {
+    var flags = list(str);
+    if c.kind == "new" or c.kind == "contract" { flags = contract_flags(c.old_header, c.header); }
+    return Changed { file: file, change: c, may: may, tests: tests,
+                     header_diff: line_diff(c.old_header, c.header), body_diff: line_diff(c.old_body, c.body), flags: flags, };
+}
+
+fn policy_change(was: str, now: str) -> Changed uses Alloc {
+    let c = FnChange { name: "the policy", kind: "contract", old_header: trim(was), header: trim(now), old_body: "", body: "", };
+    return Changed { file: "vow.policy", change: c, may: "", tests: "none", header_diff: line_diff(trim(was), trim(now)),
+                     body_diff: list(DiffLine), flags: policy_flags(was, now), };
 }
 
 pub fn new_branch(root: str, name: str) -> str uses Proc, Alloc

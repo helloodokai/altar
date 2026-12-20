@@ -1,0 +1,69 @@
+{
+ "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
+ "passed": true,
+ "files": {
+  "change.vow": "c41131fa9da9feb4a4c59a81dedd6d69ec5b7fb5bf0d5e8866d1860ea241994a"
+ },
+ "fns": {
+  "decl_name": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "const_line": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "loose_chunks": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "apply_change": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 8
+  },
+  "fn_line_of": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "effect_list": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "clauses": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "contract_flags": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "signature": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "policy_flags": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  }
+ }
+}

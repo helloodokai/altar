@@ -1,0 +1,229 @@
+// A change request, contract first: the model answers with the functions it adds or changes (headers, with
+// the body "not written yet" when it must be written again) and the ones it removes; this lays that over the
+// file. It never takes a body from the model: bodies are written afterwards, each against its own contract.
+// And for review: what a changed header means for the people and programs that rely on it.
+
+import "parts";
+import "forge";
+import "reading";
+
+// The name a struct, union or const declaration gives, "" when the text starts with something else.
+fn decl_name(chunk: str) -> str uses Alloc
+  example decl_name("pub struct Count {\n    n: i64,\n}") == "Count"
+  example decl_name("// a pair\nstruct Pair { a: i64, }") == "Pair"
+  example decl_name("const MAX: i64 = 3;") == "MAX"
+  example decl_name("import \"x\";") == ""
+{
+    for l in lines(chunk) {
+        var t = trim(l);
+        if starts_with(t, "//") or t == "" { continue; }
+        if starts_with(t, "pub ") { t = t[4..t.len]; }
+        for kind in ["struct ", "union ", "const "] {
+            if starts_with(t, kind) {
+                let rest = t[kind.len..t.len];
+                var n = 0;
+                while n < rest.len and (name_char(rest[n])) { n += 1; }
+                return rest[0..n];
+            }
+        }
+        return "";
+    }
+    return "";
+}
+
+fn name_char(c: u8) -> bool {
+    return (c >= 97u8 and c <= 122u8) or (c >= 65u8 and c <= 90u8) or (c >= 48u8 and c <= 57u8) or c == 95u8;
+}
+
+// A const's whole line in text, "" when it has none.
+fn const_line(text: str, name: str) -> str uses Alloc
+  example const_line("const A: i64 = 1;\npub const B: i64 = 2;\n", "B") == "pub const B: i64 = 2;"
+  example const_line("const A: i64 = 1;\n", "B") == ""
+{
+    for l in lines(text) {
+        let t = trim(l);
+        if starts_with(t, f"const {name}:") or starts_with(t, f"pub const {name}:") { return t; }
+    }
+    return "";
+}
+
+// The text of reply that lies outside its functions and remove lines, in blocks split at blank lines.
+fn loose_chunks(reply: str) -> List[str] uses Alloc
+  example loose_chunks("struct S { a: i64, }\n\nfn a() {\n}\n// remove: b\n")[0] == "struct S { a: i64, }"
+  example loose_chunks("fn a() {\n}\n").len == 0
+{
+    let ls = lines(reply);
+    var inside = make(bool, ls.len + 1);
+    for p in parts(reply) {
+        var i = p.first;
+        while i <= p.last { inside[i] = true; i += 1; }
+    }
+    var out = list(str);
+    var cur = "";
+    for i in 0..ls.len {
+        let t = trim(ls[i]);
+        if inside[i] or t == "" or starts_with(t, "// remove:") {
+            if trim(cur) != "" { out.push(trim(cur)); }
+            cur = "";
+            continue;
+        }
+        cur = f"{cur}{ls[i]}\n";
+    }
+    if trim(cur) != "" { out.push(trim(cur)); }
+    return out;
+}
+
+// Lays a model's change over a file. A function in the reply replaces the file's one of the same name: its new
+// header, and the stub body when the header changed or the reply says to write the body again; otherwise the
+// file's own body stays. A new function comes in with the stub. "// remove: name" takes one out. Imports go at
+// the top; a struct, union or const replaces the file's one of the same name, or is added.
+pub fn apply_change(old: str, reply: str) -> str uses Alloc
+  example apply_change("fn a() -> i64\n{\n    return 1;\n}\n", "fn b() -> i64\n  example b() == 2\n{\n    return 9;\n}\n") == "fn a() -> i64\n{\n    return 1;\n}\n\nfn b() -> i64\n  example b() == 2\n{\n    panic(\"not written yet\");\n}\n"
+  example apply_change("fn a() -> i64\n{\n    return 1;\n}\n", "fn a() -> i64\n  example a() == 1\n{\n    return 7;\n}\n") == "fn a() -> i64\n  example a() == 1\n{\n    panic(\"not written yet\");\n}\n"
+  example apply_change("fn a() -> i64\n{\n    return 1;\n}\n", "fn a() -> i64\n{\n    return 7;\n}\n") == "fn a() -> i64\n{\n    return 1;\n}\n"
+  example apply_change("fn a() -> i64\n{\n    return 1;\n}\n", "fn a() -> i64\n{\n    panic(\"not written yet\");\n}\n") == "fn a() -> i64\n{\n    panic(\"not written yet\");\n}\n"
+  example apply_change("fn a() {\n}\n\nfn b() {\n}\n", "// remove: a\n") == "fn b() {\n}\n"
+  example apply_change("struct S { a: i64, }\n\nfn a() {\n}\n", "struct S { a: i64, b: i64, }\n") == "struct S { a: i64, b: i64, }\n\nfn a() {\n}\n"
+  example apply_change("fn a() {\n}\n", "import \"x\";\n") == "import \"x\";\nfn a() {\n}\n"
+  example apply_change("", "fn a() -> i64\n{\n}\n") == "fn a() -> i64\n{\n    panic(\"not written yet\");\n}\n"
+{
+    var out = old;
+    for l in lines(reply) {
+        let t = trim(l);
+        if starts_with(t, "// remove:") { out = drop(out, trim(t[10..t.len])); }
+    }
+    for c in loose_chunks(reply) {
+        if starts_with(c, "import ") {
+            for l in lines(c) { if not contains(out, trim(l)) { out = f"{trim(l)}\n{out}"; } }
+            continue;
+        }
+        let name = decl_name(c);
+        var was = "";
+        if name != "" { was = decl_of(out, name); }
+        if was == "" and name != "" { was = const_line(out, name); }
+        if was != "" { out = replace(out, was, c); }
+        else if not contains(out, c) {
+            if trim(out) == "" { out = f"{c}\n"; }
+            else if ends_with(out, "\n") { out = f"{out}\n{c}\n"; }
+            else { out = f"{out}\n\n{c}\n"; }
+        }
+    }
+    for p in parts(reply) {
+        let h = header_of(reply, p.name);
+        let b = body_of(reply, p.name);
+        if header_of(out, p.name) == "" { out = add_header(out, h); continue; }
+        if trim(header_of(out, p.name)) != trim(h) or unwritten(b) { out = put(out, p.name, h, "{\n    panic(\"not written yet\");\n}"); }
+    }
+    return out;
+}
+
+// The fn line of a header, "" when it has none.
+fn fn_line_of(header: str) -> str uses Alloc
+  example fn_line_of("// one\npub fn a(x: i64) -> i64 uses Io\n  example a(1) == 1") == "pub fn a(x: i64) -> i64 uses Io"
+  example fn_line_of("") == ""
+{
+    for l in lines(header) { if fn_name(l) != "" { return trim(l); } }
+    return "";
+}
+
+// The effects a header's uses clause names, split at the commas between them (not those inside brackets).
+pub fn effect_list(header: str) -> List[str] uses Alloc
+  example effect_list("fn a() uses Db(read), Net(\"a.com\", \"b.com\"), Alloc")[1] == "Net(\"a.com\", \"b.com\")"
+  example effect_list("fn a() uses Io timeout 5").len == 1
+  example effect_list("fn a() -> i64").len == 0
+{
+    let l = fn_line_of(header);
+    var out = list(str);
+    let at = find(l, " uses ");
+    if at < 0 { return out; }
+    var e = l[at + 6..l.len];
+    for stop in [" timeout ", " retries ", " {"] {
+        let s = find(e, stop);
+        if s >= 0 { e = e[0..s]; }
+    }
+    var depth = 0;
+    var from = 0;
+    for i in 0..e.len {
+        if e[i] == 40u8 { depth += 1; }
+        if e[i] == 41u8 { depth -= 1; }
+        if e[i] == 44u8 and depth == 0 { out.push(trim(e[from..i])); from = i + 1; }
+    }
+    if trim(e[from..e.len]) != "" { out.push(trim(e[from..e.len])); }
+    return out;
+}
+
+// How many clause lines of a kind (example, requires, ensures) a header has.
+fn clauses(header: str, kind: str) -> i64
+  example clauses("fn a()\n  example a() == 1\n  example a() == 1", "example") == 2
+  example clauses("fn a()", "ensures") == 0
+{
+    var n = 0;
+    for l in lines(header) { if starts_with(trim(l), f"{kind} ") { n += 1; } }
+    return n;
+}
+
+// What a reviewer should look at when a header changes from old to new ("" for a new function): an effect it
+// may now use, examples or ensures taken out, a new requires its callers must meet, a changed signature, a
+// function newly callable from other files, or a new function with nothing that tests it.
+pub fn contract_flags(old: str, new: str) -> List[str] uses Alloc
+  example contract_flags("fn a() uses Io", "fn a() uses Io, Net").len == 1
+  example contract_flags("fn a() uses Io", "fn a() uses Io, Net")[0] == "may now use Net"
+  example contract_flags("fn a()\n  example a() == 1\n  example a() == 2", "fn a()\n  example a() == 1")[0] == "1 example taken out"
+  example contract_flags("fn a()\n  ensures result > 0", "fn a()")[0] == "an ensures taken out"
+  example contract_flags("fn a(x: i64)", "fn a(x: i64)\n  requires x > 0")[0] == "callers must now meet a new requires"
+  example contract_flags("fn a(x: i64) -> i64", "fn a(x: str) -> i64")[0] == "its parameters or result changed"
+  example contract_flags("fn a()", "pub fn a()")[0] == "other files can now call it"
+  example contract_flags("", "fn a() -> i64")[0] == "nothing tests it: no examples or ensures"
+  example contract_flags("", "fn a() -> i64 uses Alloc\n  example a() == 1").len == 0
+  example contract_flags("fn a() uses Db, Alloc", "fn a() uses Db").len == 0
+{
+    var out = list(str);
+    let was = effect_list(old);
+    for e in effect_list(new) {
+        var had = false;
+        for w in was { if w == e { had = true; } }
+        if not had and e != "Alloc" { out.push(f"may now use {e}"); }
+    }
+    if old == "" {
+        if clauses(new, "example") == 0 and clauses(new, "ensures") == 0 { out.push("nothing tests it: no examples or ensures"); }
+        return out;
+    }
+    let gone = clauses(old, "example") - clauses(new, "example");
+    if gone == 1 { out.push("1 example taken out"); }
+    if gone > 1 { out.push(f"{gone} examples taken out"); }
+    if clauses(new, "ensures") < clauses(old, "ensures") { out.push("an ensures taken out"); }
+    if clauses(new, "requires") > clauses(old, "requires") { out.push("callers must now meet a new requires"); }
+    let ol = fn_line_of(old);
+    let nl = fn_line_of(new);
+    if signature(ol) != signature(nl) { out.push("its parameters or result changed"); }
+    if not starts_with(ol, "pub ") and starts_with(nl, "pub ") { out.push("other files can now call it"); }
+    return out;
+}
+
+// A fn line without pub and without its uses clause: the name, parameters and result.
+fn signature(l: str) -> str uses Alloc
+  example signature("pub fn a(x: i64) -> i64 uses Io") == "fn a(x: i64) -> i64"
+{
+    var s = l;
+    if starts_with(s, "pub ") { s = s[4..s.len]; }
+    let at = find(s, " uses ");
+    if at >= 0 { s = s[0..at]; }
+    return trim(s);
+}
+
+// What a reviewer should look at when the policy changes: each rule it now allows that it didn't.
+pub fn policy_flags(old: str, new: str) -> List[str] uses Alloc
+  example policy_flags("allow Io;\n", "allow Io;\nallow Net(\"a.com\");\n")[0] == "the policy now allows Net(\"a.com\")"
+  example policy_flags("allow Io;\n", "allow Io;\n").len == 0
+{
+    var out = list(str);
+    for l in lines(new) {
+        let t = trim(l);
+        if starts_with(t, "allow ") and not contains(old, t) {
+            var rule = t[6..t.len];
+            if ends_with(rule, ";") { rule = rule[0..rule.len - 1]; }
+            out.push(f"the policy now allows {rule}");
+        }
+    }
+    return out;
+}

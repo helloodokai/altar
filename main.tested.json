@@ -2,7 +2,7 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "374e2e79880e7c906133d725d52ca9eecdbabacc8ab28b76fece8b8b17254165",
+  "main.vow": "e549e3e42c7f60ab52b7fe86b3b594969438f0075d82c3939225a9abfb35efd2",
   "parts.vow": "3819e2b43e68047c5db13a8e19c5a03a810fb996aa97a7e90d1ab904f36c6e89",
   "reading.vow": "45937d023e0675df626374087054cda8e7f43c2e1de5dc8fe482e9f93994a243",
   "update.vow": "7a237514c9e1c9ab1df8f83f3fed62837cb6e2856766107dcb90c2bdffe624fe",
@@ -11,7 +11,8 @@
   "project.vow": "264b070871264bc7e997933e3bac0f6f5611ceda14a432cb36b2425ed4b27a21",
   "review.vow": "a4f948e30d72e9a0637e558e0e3c6d1e0acacb21080e8a5021706b6cdb1006be",
   "vocab.vow": "fb7c87d0c61712b5055f4b7eccfb5dd6dabbcb0e872fbbd2087e0ce841e709dd",
-  "running.vow": "b96d03fa1377035f8f1abf8ec90c020483cb9051a59b49138d5ade3dbff8ba3e"
+  "running.vow": "b96d03fa1377035f8f1abf8ec90c020483cb9051a59b49138d5ade3dbff8ba3e",
+  "change.vow": "c41131fa9da9feb4a4c59a81dedd6d69ec5b7fb5bf0d5e8866d1860ea241994a"
  },
  "fns": {
   "with_tools": {
@@ -201,6 +202,18 @@
    ],
    "ensures": [],
    "examples": 0
+  },
+  "plan_policy": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "prose_of": {
+   "file": "main.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
   },
   "bench": {
    "file": "main.vow",
@@ -787,6 +800,66 @@
    "requires": [],
    "ensures": [],
    "examples": 9
+  },
+  "decl_name": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
+  },
+  "const_line": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "loose_chunks": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "apply_change": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 8
+  },
+  "fn_line_of": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "effect_list": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "clauses": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
+  },
+  "contract_flags": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 10
+  },
+  "signature": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 1
+  },
+  "policy_flags": {
+   "file": "change.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 2
   }
  }
 }
