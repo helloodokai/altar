@@ -115,6 +115,17 @@ declare namespace Vow {
     message: string;
   }
   /**
+   * What the model found when a body wouldn't come: what is really in the way, what it will try next on its own
+   * ("" when it can't see a way), another function whose body is what really fails ("" when it is this one),
+   * and what it needs the person to answer or decide ("" when it needs nothing).
+   */
+  interface Help {
+    stuck: string;
+    plan: string;
+    blocker: string;
+    ask: string;
+  }
+  /**
    * One line of a file that holds what was searched for, and the function it is in ("" if none).
    */
   interface Hit {
@@ -249,6 +260,17 @@ declare namespace Vow {
     name: string;
     caught: number;
     total: number;
+  }
+  /**
+   * One thing left to do: a body to write ("write"), code that doesn't compile ("error"), an example
+   * that fails ("fix"), or a header whose contract vowc test can't hold the body to ("header": the person's call). name is the function it is in, "" when it is outside every function.
+   */
+  interface Todo {
+    file: string;
+    name: string;
+    kind: string;
+    why: string;
+    line: number;
   }
   interface Update {
     current: string;
@@ -416,6 +438,12 @@ declare const vow: {
    */
   readonly test_file: (root: string, rel: string) => Promise<Vow.Mark[]>;
   /**
+   * What is left between the project and an app that works, every file: bodies to write, code that doesn't
+   * compile, examples that fail. Empty when the project is done.
+   * Effects: reads files; runs other programs, which can do anything you can.
+   */
+  readonly status: (root: string) => Promise<Vow.Todo[]>;
+  /**
    * Every function in the project, with the effects it names and the project functions it calls.
    * Effects: reads files.
    */
@@ -493,7 +521,14 @@ declare const vow: {
    * Effects: reads the clock; reads and writes files; calls AI models; runs other programs, which can do anything you can.
    * Needs: safe_rel(rel).
    */
-  readonly write_body: (root: string, rel: string, name: string) => Promise<Vow.Written>;
+  readonly write_body: (root: string, rel: string, name: string, hint: string) => Promise<Vow.Written>;
+  /**
+   * The model debugs a body it couldn't write: from its failed tries, what is really in the way, what it would
+   * try next itself, and what it needs from the person. tried is those tries as the page shows them.
+   * Effects: reads and writes files; calls AI models; runs other programs, which can do anything you can.
+   * Needs: safe_rel(rel).
+   */
+  readonly diagnose: (root: string, rel: string, name: string, tried: string) => Promise<Vow.Help>;
   /**
    * Where the training record is kept, for the settings sheet.
    * Effects: reads environment variables.

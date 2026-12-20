@@ -2,14 +2,14 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "change.vow": "c41131fa9da9feb4a4c59a81dedd6d69ec5b7fb5bf0d5e8866d1860ea241994a"
+  "change.vow": "f68eacca0688ae4e664222fa407ee86510f2bb6c91ab4144f2797a7f50a0fc7c"
  },
  "fns": {
   "decl_name": {
    "file": "change.vow",
    "requires": [],
    "ensures": [],
-   "examples": 4
+   "examples": 5
   },
   "const_line": {
    "file": "change.vow",
@@ -27,7 +27,7 @@
    "file": "change.vow",
    "requires": [],
    "ensures": [],
-   "examples": 8
+   "examples": 9
   },
   "fn_line_of": {
    "file": "change.vow",
