@@ -1192,6 +1192,7 @@ pub fn build_release(root: str) -> Built uses Env, Fs, Proc, Alloc {
     let name = app_name(root);
     let dir = release_dir(root);
     let made = make_dir(dir);
+    ignore_release(root);
     var log = npm_install(root);
     var out = f"{dir}/{name}";
     var app = "";
@@ -1204,6 +1205,15 @@ pub fn build_release(root: str) -> Built uses Env, Fs, Proc, Alloc {
         log = log + sh(f"cd {shell_quote(dir)} && rm -f {shell_quote(f"{name}-mac.zip")} && ditto -c -k --keepParent {shell_quote(f"{name}.app")} {shell_quote(f"{name}-mac.zip")}");
     }
     return Built { ok: true, path: out, log: log, };
+}
+
+// Keeps release builds out of git: adds release/ to the project's .gitignore if it isn't there.
+fn ignore_release(root: str) uses Fs, Alloc {
+    let ignore = try_read_file(f"{root}/.gitignore", "");
+    if contains(ignore, "release/") { return; }
+    var sep = "";
+    if ignore != "" and not ends_with(ignore, "\n") { sep = "\n"; }
+    write_file(f"{root}/.gitignore", f"{ignore}{sep}release/\n");
 }
 
 // Shows a built app in the system's file browser.
@@ -1225,8 +1235,7 @@ pub fn add_workflow(root: str) -> bool uses Env, Fs, Proc, Alloc {
     let m = make_dir(f"{root}/.github/workflows");
     write_file(workflow_path(root), release_workflow(app_name(root), file_exists(f"{root}/ui/package.json")));
     write_file(f"{root}/VOW_REF", f"{commit}\n");
-    var ignore = try_read_file(f"{root}/.gitignore", "");
-    if not contains(ignore, "release/") { write_file(f"{root}/.gitignore", f"{ignore}release/\n"); }
+    ignore_release(root);
     return true;
 }
 
