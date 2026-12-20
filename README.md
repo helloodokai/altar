@@ -54,6 +54,7 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
 - **Undo agent work**: Altar keeps the project's Vow files before every model run; put any of them back.
 - **Ask for a change**: say what should change. The model plans it as contracts (new functions, changed headers, anything it takes out, and the policy if it must allow more), which must compile before you see them. You read the plan, then the bodies are written against it and the page is brought up to date.
 - **Review by contract**: Review compares the project with the last commit or any checkpoint, contracts first, and says what each changed contract means: an effect it may now use, examples or ensures taken out, a new requires on callers, a changed signature, a new function nothing tests, a policy that allows more. Page changes show too.
+- **Ship it**: the model draws the app's icon as SVG. You see it as an app icon at real sizes, say what to change, and it redraws; the one you keep becomes icon.png. Build the release for this computer, and add a GitHub workflow that builds it for macOS, Linux and Windows from a version tag, then commit, tag and release in one click.
 - **The page**: give an app a window (a React and TypeScript page in `ui/`), edit its files with a live `vowc check` that includes TypeScript's types, or say what it should do and the model writes it against the app's pub functions. Needs vowc 0.57 or later, and npm for the page's packages.
 - **Models**: Anthropic, OpenAI, Ollama on your own computer, or Ollama Cloud. Keys go in the system keychain.
 
@@ -104,6 +105,7 @@ model, install [Ollama](https://ollama.com) and pull one, for example `ollama pu
 - `review.vow`: what changed in a file, function by function, and line diffs. All pure.
 - `running.vow`: reads a crash out of what the app printed, vowc test results, the project's map and search hits. All pure.
 - `change.vow`: lays a model's planned change over a file (headers in, bodies stubbed, removals out) and says what each changed contract or policy means for review. All pure.
+- `ship.vow`: the icon's SVG (taken from a reply, and only if it is just a picture), the app's name, versions and the release workflow it writes. All pure.
 - `update.vow`: Altar's version and how to compare it with a release. All pure.
 - `main.vow`: the functions the page calls (settings, files, the model, git and GitHub).
 - `ui/index.html`: the window.

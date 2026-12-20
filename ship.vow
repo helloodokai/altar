@@ -1,0 +1,183 @@
+// Shipping an app: its icon, drawn by the model as SVG and iterated on, and the release it builds, here and on
+// GitHub for all three systems. All pure, so the examples pin it down.
+
+// The <svg>…</svg> in a model's reply, "" when it has none.
+pub fn svg_of(reply: str) -> str uses Alloc
+  example svg_of("Here:\n```svg\n<svg viewBox=\"0 0 10 10\"><rect/></svg>\n```") == "<svg viewBox=\"0 0 10 10\"><rect/></svg>"
+  example svg_of("no picture") == ""
+  example svg_of("<svg><g/>") == ""
+{
+    let at = find(reply, "<svg");
+    if at < 0 { return ""; }
+    let rest = reply[at..reply.len];
+    let end = find(rest, "</svg>");
+    if end < 0 { return ""; }
+    return rest[0..end + 6];
+}
+
+// Whether an SVG is only a picture: nothing that runs or reaches out (scripts, event handlers, links, embedded
+// pages or other files), since Altar shows it in its own window.
+pub fn safe_svg(svg: str) -> bool
+  example safe_svg("<svg viewBox=\"0 0 1024 1024\"><rect width=\"1024\" height=\"1024\" fill=\"#123\"/></svg>")
+  example not safe_svg("<svg><script>alert(1)</script></svg>")
+  example not safe_svg("<svg><rect onload=\"x()\"/></svg>")
+  example not safe_svg("<svg><image href=\"https://x.com/a.png\"/></svg>")
+  example not safe_svg("<svg><foreignObject></foreignObject></svg>")
+  example not safe_svg("<rect/>")
+  example safe_svg("<svg><linearGradient id=\"g\"/><rect fill=\"url(#g)\"/></svg>")
+{
+    if not starts_with(svg, "<svg") or not ends_with(svg, "</svg>") { return false; }
+    let low = to_lower(svg);
+    for bad in ["<script", "javascript:", "<foreignobject", "<image", "<use", "href=", "<iframe", "<a ", "@import", "<style"] {
+        if contains(low, bad) { return false; }
+    }
+    var i = 0;
+    while i + 3 < low.len {
+        // an attribute named on…= (onload, onclick) is an event handler
+        if (low[i] == 32u8 or low[i] == 10u8 or low[i] == 9u8) and low[i + 1] == 111u8 and low[i + 2] == 110u8 {
+            var j = i + 3;
+            while j < low.len and low[j] >= 97u8 and low[j] <= 122u8 { j += 1; }
+            if j > i + 3 and j < low.len and low[j] == 61u8 { return false; }
+        }
+        i += 1;
+    }
+    return true;
+}
+
+// The app's name as vowc names its build: the project folder's name with its first letter in capitals.
+pub fn app_name(folder: str) -> str uses Alloc
+  example app_name("crashdemo") == "Crashdemo"
+  example app_name("/Users/a/Vow/recipes") == "Recipes"
+  example app_name("C:\\Vow\\habits") == "Habits"
+{
+    var name = folder;
+    var i = name.len - 1;
+    while i >= 0 {
+        if name[i] == 47u8 or name[i] == 92u8 { name = name[i + 1..name.len]; break; }
+        i -= 1;
+    }
+    if name.len == 0 { return "App"; }
+    return f"{to_upper(name[0..1])}{name[1..name.len]}";
+}
+
+// Whether a version is plain numbers, like 1.2.0, so it can be a tag v1.2.0.
+pub fn version_ok(v: str) -> bool
+  example version_ok("1.2.0")
+  example version_ok("0.1")
+  example not version_ok("1.2.0-beta")
+  example not version_ok("")
+  example not version_ok("1..2")
+{
+    if v == "" or starts_with(v, ".") or ends_with(v, ".") or contains(v, "..") { return false; }
+    for i in 0..v.len {
+        if not ((v[i] >= 48u8 and v[i] <= 57u8) or v[i] == 46u8) { return false; }
+    }
+    return true;
+}
+
+// The GitHub Actions workflow that builds the app for macOS, Linux and Windows when a v* tag is pushed, and
+// publishes the three builds as a release. vowc comes from helloodokai/vow at the commit in VOW_REF; a page in
+// React or TypeScript gets its packages from npm first.
+pub fn release_workflow(name: str, npm: bool) -> str uses Alloc
+  example contains(release_workflow("Habits", false), "-o dist/Habits.app")
+  example contains(release_workflow("Habits", true), "npm ci")
+  example not contains(release_workflow("Habits", false), "npm")
+{
+    var page = "";
+    var page_win = "";
+    if npm {
+        page = "      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - name: The page's packages\n        run: cd ui && npm ci\n";
+        page_win = page;
+    }
+    let get = "      - name: Get Vow (the version in VOW_REF)\n        run: |\n          git clone --quiet https://github.com/helloodokai/vow.git \"$RUNNER_TEMP/vow\"\n          git -C \"$RUNNER_TEMP/vow\" checkout --quiet \"$(cat VOW_REF)\"\n";
+    return f"name: release
+# Push a tag like v1.0.0 to build {name} for macOS, Linux and Windows and publish it as a release. Written by Altar.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unix:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            asset: {name}-macos-arm64.zip
+          - os: ubuntu-latest
+            asset: {name}-linux-x86_64.tar.gz
+    runs-on: ${{{{ matrix.os }}}}
+    steps:
+      - uses: actions/checkout@v4
+{get}{page}      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential clang libsqlite3-dev libwebkit2gtk-4.1-dev libsecret-tools
+      - name: Test
+        run: |
+          \"$RUNNER_TEMP/vow/bin/vowc\" test main.vow
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          \"$RUNNER_TEMP/vow/bin/vowc\" build main.vow --app --release -o dist/{name}.app
+          ditto -c -k --keepParent dist/{name}.app \"${{{{ matrix.asset }}}}\"
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/{name}
+          \"$RUNNER_TEMP/vow/bin/vowc\" build main.vow --app --release -o dist/{name}/{name}
+          if [ -f icon.png ]; then cp icon.png dist/{name}/; fi
+          tar -czf \"${{{{ matrix.asset }}}}\" -C dist {name}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{{{ matrix.asset }}}}
+          path: ${{{{ matrix.asset }}}}
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {{0}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: \"3.12\"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: git zip mingw-w64-ucrt-x86_64-gcc
+{page_win}      - name: Get Vow (the version in VOW_REF)
+        run: |
+          git clone --quiet https://github.com/helloodokai/vow.git ../vow
+          git -C ../vow checkout --quiet \"$(cat VOW_REF)\"
+      - name: Build
+        env:
+          VOW_CC: gcc
+          PYTHONPATH: ../vow
+        run: |
+          mkdir -p dist/{name}
+          python -m vowc build main.vow --app --release -o dist/{name}/{name}.exe
+          if [ -f icon.png ]; then cp icon.png dist/{name}/; fi
+          (cd dist && zip -qr ../{name}-windows-x86_64.zip {name})
+      - uses: actions/upload-artifact@v4
+        with:
+          name: {name}-windows-x86_64.zip
+          path: {name}-windows-x86_64.zip
+
+  release:
+    needs: [unix, windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{{{ github.token }}}}
+        run: |
+          gh release create \"$GITHUB_REF_NAME\" assets/* --repo \"$GITHUB_REPOSITORY\" --title \"{name} $GITHUB_REF_NAME\" --generate-notes \\
+            || gh release upload \"$GITHUB_REF_NAME\" assets/* --clobber --repo \"$GITHUB_REPOSITORY\"
+";
+}
