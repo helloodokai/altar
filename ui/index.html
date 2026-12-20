@@ -246,6 +246,12 @@
   .pwords { margin: 6px 0 18px; padding-left: 18px; color: var(--ink); }
   .pwords li { margin: 3px 0; }
   .welcome p { color: var(--soft); max-width: 420px; margin: 0 auto 26px; font-size: 14px; }
+  .recent { margin: 28px auto 0; width: 380px; text-align: left; }
+  .recent .label { margin-bottom: 4px; }
+  .recent .r { display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; cursor: pointer; }
+  .recent .r:hover { background: var(--raise); }
+  .recent .r .w, .pop .r .w { color: var(--mute); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .pop .r { display: flex; gap: 10px; align-items: baseline; padding: 2px 10px; cursor: pointer; } .pop .r:hover { background: #1e2622; }
 
   /* settings */
   .sheet { position: fixed; inset: 0; background: rgba(5,7,6,.6); display: none; place-items: center; backdrop-filter: blur(6px); }
@@ -544,8 +550,10 @@ function welcome() {
   $("stage").innerHTML = `<div class="welcome"><div>
     <h1>You write the <em>header</em>.<br>The model writes the body.</h1>
     <p>Open a Vow project. Each header says what a function may touch and what it promises; vowc holds every body the model writes to it.</p>
-    <div class="acts center"><button class="btn go" id="start">New project</button><button class="btn" id="open">Open a project</button></div></div></div>`;
+    <div class="acts center"><button class="btn go" id="start">New project</button><button class="btn" id="open">Open a project</button></div>
+    ${recents().length ? `<div class="recent"><div class="label">recent</div>${recentRows()}</div>` : ""}</div></div>`;
   $("open").onclick = openProject;
+  bindRecent($("stage"));
   $("start").onclick = () => { plan = null; newProject(); };
 }
 
@@ -774,13 +782,36 @@ function layout() {
 
 async function openProject() {
   const r = await vow.choose_project();
-  if (r) { S.root = r; await load(r); }
+  if (r) await openRoot(r);
+}
+
+// Projects opened before, newest first: a folder is the project, so these are folders.
+const recents = () => (UI.recent || []).filter(r => r !== root);
+const nameOf = (r) => r.split(/[\\/]/).filter(Boolean).pop() || r;
+function recentRows() {
+  return recents().map(r => `<div class="r" data-root="${esc(r)}" title="${esc(r)}"><span>${esc(nameOf(r))}</span><span class="w">${esc(r.replace(/[\\/][^\\/]+[\\/]?$/, ""))}</span></div>`).join("");
+}
+function bindRecent(el) { for (const r of el.querySelectorAll("[data-root]")) r.onclick = () => { closeRecent(); openRoot(r.dataset.root); }; }
+async function openRoot(r) { S.root = r; await load(r); }
+
+// Open…: the recent projects, then a folder of your choosing.
+function closeRecent() { const m = $("recentmenu"); if (m) m.remove(); }
+function openMenu(btn) {
+  if ($("recentmenu")) { closeRecent(); return; }
+  if (!recents().length) { openProject(); return; }
+  const b = btn.getBoundingClientRect(), m = document.createElement("div");
+  m.id = "recentmenu"; m.className = "pop"; m.style.left = `${b.left}px`; m.style.top = `${b.bottom + 4}px`;
+  m.innerHTML = `${recentRows()}<div class="r" id="rchoose"><span>Choose a folder…</span></div>`;
+  document.body.appendChild(m); bindRecent(m);
+  $("rchoose").onclick = () => { closeRecent(); openProject(); };
+  setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { closeRecent(); document.removeEventListener("mousedown", off); } }), 0);
 }
 
 async function load(r) {
-  root = r; status = null; makingIt = ""; help = (UI.asks || {})[root] || {};
-  files = await vow.files(root);
-  if (!files.length) { say("No .vow files in that folder."); welcome(); return; }
+  root = r; status = null; statusAt = ""; makingIt = ""; help = (UI.asks || {})[root] || {};
+  files = await vow.files(root).catch(() => []);
+  if (!files.length) { say("No .vow files in that folder."); remember("recent", (UI.recent || []).filter(x => x !== r)); root = ""; welcome(); return; }
+  remember("recent", [r, ...(UI.recent || []).filter(x => x !== r)].slice(0, 10));
   pages = await vow.page_files(root).catch(() => []);
   file = files.includes("main.vow") ? "main.vow" : files[0];
   layout(); renderCrumb(); $("modes").hidden = false;
@@ -820,7 +851,7 @@ function renderCrumb() {
   const name = root.split(/[\\/]/).filter(Boolean).pop();
   $("crumb").innerHTML = `<b>${esc(name)}</b><span>/</span><span>${esc(file)}</span>
     <button class="ghost" id="other" data-vow-nodrag>Open…</button><button class="ghost" id="fresh" data-vow-nodrag>New…</button>`;
-  $("other").onclick = openProject;
+  $("other").onclick = (e) => openMenu(e.currentTarget);
   $("fresh").onclick = () => { plan = null; newProject(); };
   $("filebox").hidden = files.length + pages.length < 2;
   $("addpage").hidden = !!pages.length || !files.includes("main.vow");
@@ -835,8 +866,11 @@ function renderCrumb() {
 
 async function loadFile() {
   if (isPage(file)) { fns = []; sel = PAGE; marks = {}; renderList(); renderMain(); renderSide(); return; }
-  fns = await vow.functions(root, file);
-  vow.vocabulary(root, file).then(w => { words = w; }).catch(() => {});
+  const f0 = file, at = await vow.project_digest(root).catch(() => ""), was = fnsAt[`${root}|${f0}`];
+  fns = was && at && was.at === at ? was.fns : await vow.functions(root, f0);
+  if (at) fnsAt[`${root}|${f0}`] = { at, fns };
+  if (was && was.at === at && was.words) words = was.words;
+  else vow.vocabulary(root, f0).then(w => { words = w; const c = fnsAt[`${root}|${f0}`]; if (c && c.at === at) c.words = w; }).catch(() => {});
   if (sel === null || (sel !== "" && !page() && !fns.some(f => f.name === sel))) sel = fns.length ? fns[0].name : DESCRIBE;
   renderList(); renderMain(); renderSide();
   runTests(); refreshStatus(); vow.project_map(root).then(n => { nodes = n; renderSide(); }).catch(() => {});
@@ -845,7 +879,9 @@ async function loadFile() {
 // vowc test on the file; each function's examples marked pass or fail in the list and under the editor.
 async function runTests() {
   const f0 = file, t = (runTests.n = (runTests.n || 0) + 1);
-  const ms = await vow.test_file(root, f0).catch(() => null);
+  const at = await vow.project_digest(root).catch(() => ""), was = testsAt[`${root}|${f0}`];
+  const ms = was && at && was.at === at ? was.marks : await vow.test_file(root, f0).catch(() => null);
+  if (ms && at) testsAt[`${root}|${f0}`] = { at, marks: ms };
   if (!ms || t !== runTests.n || f0 !== file) return;
   marks = {}; for (const m of ms) (marks[m.name] = marks[m.name] || []).push(m);
   renderList(); showMarks();
@@ -1249,9 +1285,15 @@ function bindAsks() {
 let status = null, makingIt = "";
 const TODO = { write: "to write", error: "doesn't compile", fix: "fails a test", header: "needs you", page: "page doesn't compile" };
 // What is left, across every file. Asked again after each change; an older answer that arrives late is dropped.
+const fnsAt = {};    // root|file -> { at, fns }: a file's functions as last read, while the code is unchanged
+const testsAt = {};   // root|file -> { at: the project's digest, marks }: a file's tests rerun only when the code changed
+let statusAt = "";   // the project's digest when status was last asked for: unchanged code needs no new answer
 async function refreshStatus() {
   const r0 = root, t = (refreshStatus.n = (refreshStatus.n || 0) + 1);
-  const st = await vow.status(r0).catch(() => null);
+  const at = await vow.project_digest(r0).catch(() => "");
+  if (at && at === statusAt && status) return;
+  const ov = await vow.overview(r0).catch(() => null), st = ov && ov.todos;
+  if (st) { statusAt = at; for (const f of ov.tests) testsAt[`${r0}|${f.file}`] = { at, marks: f.marks }; }   // switching files then runs no tests
   if (!st || t !== refreshStatus.n || r0 !== root) return;
   const was = status ? status.length : -1;
   status = st;
@@ -2089,6 +2131,7 @@ $("runb").onclick = () => run && run.running ? go(RUN) : runApp();   // every fi
 
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }
+  if (e.key === "Escape" && $("recentmenu")) { closeRecent(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key === "k" && root) { e.preventDefault(); go(CHANGE); }
   if ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "∫") && root && document.querySelector(".cols")) { e.preventDefault(); togglePane(e.altKey ? "r" : "l"); }
   if ((e.metaKey || e.ctrlKey) && e.key === "p" && root) { e.preventDefault(); $("pal").classList.contains("on") ? palClose() : palOpen(); }
