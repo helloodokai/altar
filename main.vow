@@ -537,7 +537,9 @@ pub fn add_page(root: str) -> bool uses Env, Fs, Proc, Alloc {
     let s = settings();
     let tmp = f"{settings_path()}-starter";
     let made = make_dir(tmp);
-    if not file_exists(f"{tmp}/app/ui/package.json") { let out = sh(f"cd {shell_quote(tmp)} && {vowc_cmd(s, "new app --app --react")}"); }
+    if not file_exists(f"{tmp}/app/ui/package.json") {   // none yet, or one an older vowc made without React: made again
+        let out = sh(f"cd {shell_quote(tmp)} && rm -rf app && {vowc_cmd(s, "new app --app --react")}");
+    }
     if not file_exists(f"{tmp}/app/ui/package.json") { return false; }
     let m = make_dir(f"{root}/ui/src");
     for f in list_of(["ui/index.html", "ui/package.json", "ui/tsconfig.json", "ui/.gitignore", "ui/src/main.tsx"]) {
@@ -581,7 +583,10 @@ pub fn overview(root: str) -> Overview uses Env, Fs(read), Proc, Alloc {
         let checked = sh(vowc_cmd(s, f"check {shell_quote(path)}"));
         let tested = sh(limited(vowc_cmd(s, f"test {shell_quote(path)} --quick"), 20, env("OS", "") == "Windows_NT"));
         for t in file_todos(rel, path, text, checked, tested) { out.push(t); }
-        if rel == "main.vow" { for t in page_todos(checked, root) { out.push(t); } }   // the page is checked with main.vow
+        if rel == "main.vow" {   // the page is checked with main.vow
+            for t in page_todos(checked, root) { out.push(t); }
+            if needs_page(text, page_files(root).len) { out.push(Todo { file: "main.vow", name: "", kind: "page", why: "It has a window but no page yet.", line: 0, }); }
+        }
         tests.push(FileMarks { file: rel, marks: test_marks(tested, path, text), });
     }
     return Overview { todos: out, tests: tests, };

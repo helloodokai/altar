@@ -106,6 +106,15 @@ fn in_project(f: str, root: str) -> str uses Alloc
     return f;
 }
 
+// A window app (main.vow with no fn main) that has no page yet: it opens an empty window until one is written.
+pub fn needs_page(main_src: str, pages: i64) -> bool
+  example needs_page("pub fn total() -> i64 { return 1; }", 0) == true
+  example needs_page("fn main() uses Io { println(\"hi\"); }", 0) == false
+  example needs_page("pub fn total() -> i64 { return 1; }", 3) == false
+{
+    return pages == 0 and not contains(main_src, "fn main(");
+}
+
 // What keeps the page from compiling against main.vow, from `vowc check main.vow`: one todo per line of a page file,
 // the first message for it (vowc's own before the TypeScript one that repeats it).
 pub fn page_todos(checked: str, root: str) -> List[Todo] uses Alloc

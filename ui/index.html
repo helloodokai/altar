@@ -57,7 +57,7 @@
   .btn:hover { border-color: var(--mute); }
   .btn.go { background: var(--green-soft); color: var(--green); border-color: rgba(50,205,50,.45); }
   .btn.go:hover { background: var(--green); color: #061006; border-color: var(--green); }
-  .btn.busy, .ghost.busy { pointer-events: none; animation: breathe 1.6s ease-in-out infinite; }
+  .btn.busy, .ghost.busy, .rail button.busy { pointer-events: none; animation: breathe 1.6s ease-in-out infinite; }
   .ghost { color: var(--soft); padding: 4px 6px; } .ghost:hover { color: var(--ink); }
   @keyframes breathe { 50% { opacity: .45; } }
 
@@ -1403,7 +1403,13 @@ async function makeItWork() {
     if (!todoLeft().length) {   // the logic is done: now the page, once, if it calls what main.vow doesn't have
       const page = (status || []).filter(t => t.kind === "page");
       if (!page.length || pageTried) break;
-      pageTried = true; working("Fixing the page…");
+      pageTried = true;
+      if (!pages.length) {   // a window and nothing in it yet: the page is made, not mended
+        working("Building the page…");
+        if (await framePage()) await writeUi(PAGE_WANT);
+        continue;
+      }
+      working("Fixing the page…");
       await writeUi(`Make the page compile against main.vow's functions as they are now. vowc reports:\n${page.map(t => `${t.file}:${t.line} ${t.why}`).join("\n")}\nKeep everything else the page does.`);
       continue;
     }
@@ -1580,16 +1586,23 @@ async function writePage() {
   say(d.problems.some(p => p.code.startsWith("E")) ? "The page is in the editor; vowc still finds problems." : "The page is in the editor and checks. ⌘S saves it, then Run.");
 }
 
+// Gives a window app its page: the React frame from vowc, then the model writes it from main.vow's functions.
 async function addPage() {
-  const b = $("addpage"); b.disabled = true; b.lastChild.textContent = " Adding a window…";
+  const b = $("addpage"); b.disabled = true; b.classList.add("busy"); working("Adding a window…");
   await vow.checkpoint(root, "Before giving it a window");
-  const ok = await vow.add_page(root).catch(() => false);
-  b.disabled = false; b.lastChild.textContent = " Give it a window";
-  if (!ok) { say("Couldn't add a page. Is vowc 0.57 or later set in the model settings?"); return; }
-  pages = await vow.page_files(root); file = pages.find(p => p.endsWith("App.tsx")) || pages[0]; sel = PAGE;
-  renderCrumb(); await loadFile();
-  say("A React page is in ui/. Say what it should do and the model writes it.");
+  const ok = await framePage();
+  b.disabled = false; b.classList.remove("busy");
+  if (!ok) { working(""); return; }
+  await writeUi(PAGE_WANT);
+  working(""); await refreshStatus(); await openPage();
 }
+const PAGE_WANT = "Build the page: one part for each thing main.vow's functions let it show or do, laid out so the main thing is first.";
+async function framePage() {
+  if (await vow.add_page(root).catch(() => false)) { pages = await vow.page_files(root); renderCrumb(); return true; }
+  say("Couldn't add a page: vowc needs to be 0.57 or later (vowc in the model settings, or update Vow).");
+  return false;
+}
+async function openPage() { if (!pages.length) return; file = pages.find(p => p.endsWith("App.tsx")) || pages[0]; sel = PAGE; renderCrumb(); await loadFile(); }
 
 /* ---- shipping: the icon, the release here, the release on GitHub ---- */
 // The icon as the app will have it: the SVG inside the Mac's rounded square, 1024 pixels, as a PNG data URL.
