@@ -57,6 +57,8 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
 - **Ship it**: the model draws the app's icon as SVG. You see it as an app icon at real sizes, say what to change, and it redraws; the one you keep becomes icon.png. Build the release for this computer, and add a GitHub workflow that builds it for macOS, Linux and Windows from a version tag, then commit, tag and release in one click.
 - **The page**: start a project **with a window** (the default) and its plan treats main.vow's pub functions as the page's API, with no `fn main`; once the bodies pass, the model writes the page. Or give an existing app a window (a React and TypeScript page in `ui/`). Pages are built in parts: one component per file in `ui/src/components`, with `App.tsx` only putting them together, and a change request updates only the parts it touches. Edit any file with a live `vowc check` that includes TypeScript's types. Needs vowc 0.59 or later, and npm for the page's packages.
 - **Line numbers**: the editors show them, as the file's own lines, so they match what vowc reports.
+- **Panes**: drag either pane's edge to size it, or drag it shut; double-click the edge for the usual size. ⌘B and ⌥⌘B (or the two buttons top right) show and hide them, and the left pane's sections fold. Altar remembers the layout.
+- **Go to anything** (⌘P): a function, a file or an action, by a few of its letters.
 - **Models**: Anthropic, OpenAI, Ollama on your own computer, or Ollama Cloud. Keys go in the system keychain.
 
 ## Safety
