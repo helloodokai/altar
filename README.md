@@ -59,6 +59,7 @@ and what it promises (`requires`, `ensures`, `example`). A model of your choice 
 - **Line numbers**: the editors show them, as the file's own lines, so they match what vowc reports.
 - **Panes**: drag either pane's edge to size it, or drag it shut; double-click the edge for the usual size. ⌘B and ⌥⌘B (or the two buttons top right) show and hide them, and the left pane's sections fold. Altar remembers the layout.
 - **Go to anything** (⌘P): a function, a file or an action, by a few of its letters.
+- **Packages**: an app with a window lists its page's npm packages in the left pane. Type a name (`chart.js`, `@tanstack/react-query@5`) to install one, or hover one and press × to take it out. When the model writes the page it can ask for a package too, and Altar installs it before checking. Only registry packages by name: no paths, URLs or git sources.
 - **Models**: Anthropic, OpenAI, Ollama on your own computer, or Ollama Cloud. Keys go in the system keychain.
 
 ## Safety

@@ -2,8 +2,7 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "project.vow": "7dafd22f6bb08af9876947bbfcd01fe31670d784d8f34df153f513a45aaf51f0",
-  "reading.vow": "6d181e530a50d73626e788f4ff146899652f5b693742efdc8fa3e5f34082225c"
+  "project.vow": "ecacdd67d3b5b64b4002566c68c2f7bf029674aff581ba07e3db12ee8b8ea1ea"
  },
  "fns": {
   "blocks": {
@@ -17,6 +16,18 @@
    "requires": [],
    "ensures": [],
    "examples": 7
+  },
+  "page_blocks": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
+  "merge_files": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
   },
   "draft_policy": {
    "file": "project.vow",
@@ -42,77 +53,11 @@
    "ensures": [],
    "examples": 3
   },
-  "safe_rel": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 9
-  },
-  "branch_ok": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 7
-  },
-  "strength_of": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 5
-  },
-  "power_lines": {
-   "file": "reading.vow",
+  "plan_rules": {
+   "file": "project.vow",
    "requires": [],
    "ensures": [],
    "examples": 3
-  },
-  "commit_message": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 4
-  },
-  "problems": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 4
-  },
-  "has_error": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 3
-  },
-  "body_from": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 4
-  },
-  "clause_from": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 4
-  },
-  "model_name": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 4
-  },
-  "fails_for": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 6
-  },
-  "model_names": {
-   "file": "reading.vow",
-   "requires": [],
-   "ensures": [],
-   "examples": 6
   }
  }
 }

@@ -3,11 +3,12 @@
 
 import "reading";
 import "running";
+import "policy";
 
 pub struct DraftFile { rel: str, text: str, }
 
 // The fenced blocks of a reply as (info line, code) pairs, flattened: info, code, info, code...
-fn blocks(reply: str) -> List[str] uses Alloc
+pub fn blocks(reply: str) -> List[str] uses Alloc
   example blocks("a\n```vow x.vow\nfn a() {}\n```\nb").len == 2
   example blocks("a\n```vow x.vow\nfn a() {}\n```\nb")[0] == "vow x.vow"
   example blocks("a\n```vow x.vow\nfn a() {}\n```\nb")[1] == "fn a() {}\n"
@@ -167,4 +168,27 @@ pub fn text_hash(text: str) -> i64
     }
     if h < 0 { return 0 - h; }
     return h;
+}
+
+// Everything a plan's functions say they use, each rule once: what it reaches when it comes with no policy (an app
+// with a window has no main to start from).
+pub fn plan_rules(fs: List[DraftFile]) -> List[Rule] uses Alloc
+  example plan_rules(list_of([DraftFile { rel: "a.vow", text: "pub fn f() -> str uses Net(\"x.com\"), Alloc {\n}\nfn g() uses Net(\"x.com\") {\n}\n", }])).len == 1
+  example plan_rules(list_of([DraftFile { rel: "a.vow", text: "fn f() uses Secret {\n}\n", }, DraftFile { rel: "b.vow", text: "fn g() uses Open, Alloc {\n}\n", }])).len == 2
+  example plan_rules(list_of([DraftFile { rel: "a.vow", text: "fn f() -> i64 {\n}\n", }])).len == 0
+{
+    var out = list(Rule);
+    for f in fs {
+        for line in lines(f.text) {
+            let t = trim(line);
+            if starts_with(t, "fn ") or starts_with(t, "pub fn ") {
+                for r in uses_rules(t) {
+                    var seen = false;
+                    for o in out { if o.effect == r.effect and o.scope == r.scope { seen = true; } }
+                    if not seen { out.push(r); }
+                }
+            }
+        }
+    }
+    return out;
 }

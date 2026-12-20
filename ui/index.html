@@ -105,6 +105,15 @@
   .fn.bad .dot { background: var(--red); border-color: var(--red); }
   .fn.busy .dot { border-color: var(--green); animation: breathe 1.2s ease-in-out infinite; }
   .fn .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* the page's npm packages */
+  .pkg { cursor: default; }
+  .pkg .ver { margin-left: auto; color: var(--faint); font-size: 11px; }
+  .pkg .rm { display: none; margin-left: 6px; color: var(--soft); background: none; border: 0; cursor: pointer; padding: 0 2px; }
+  .pkg:hover .ver { display: none; }
+  .pkg:hover .rm { display: inline; }
+  .pkg .rm:hover { color: var(--red, #e66); }
+  .pkg.busy { opacity: .5; }
+  #pkgadd { margin: 4px 18px 6px; width: calc(100% - 36px); font-family: var(--mono); font-size: 12px; }
   .add { margin: 10px 18px 0; color: var(--mute); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
   .add:hover { color: var(--green); }
 
@@ -656,6 +665,8 @@ $("pal").onclick = (e) => { if (e.target === $("pal")) palClose(); };
 function layout() {
   $("stage").innerHTML = `<div class="cols" style="height:100%">
     <nav class="fns"><div id="filebox"><button class="label fold" data-fold="files">files</button><div class="foldbox" data-box="files"><div id="flist"></div></div></div>
+      <div id="pkgbox" hidden><button class="label fold" data-fold="packages">packages</button><div class="foldbox" data-box="packages"><div><div id="plist"></div>
+        <input class="field" id="pkgadd" placeholder="add a package, e.g. chart.js" spellcheck="false" autocapitalize="off"></div></div></div>
       <button class="label fold" data-fold="functions">functions</button><div class="foldbox" data-box="functions"><div id="list"></div></div>
       <button class="label fold" data-fold="actions" style="margin-top:14px">actions <kbd style="margin-left:auto">⌘P</kbd></button><div class="foldbox" data-box="actions"><div>
       <div class="navbtns">
@@ -712,6 +723,32 @@ async function load(r) {
   hub = null; await refreshGit(); refreshHub();
 }
 
+// The page's npm packages, from ui/package.json: add one by name, take one out with its ×.
+async function renderPackages() {
+  const box = $("pkgbox"); if (!box) return;
+  box.hidden = !pages.length;
+  if (!pages.length) return;
+  const ps = await vow.packages(root).catch(() => []);
+  $("plist").innerHTML = ps.map(p => `<div class="fn pkg" data-p="${esc(p.name)}" title="${p.dev ? "used to build the page" : "used by the page"}">
+    <span class="nm">${esc(p.name)}</span><span class="ver">${esc(p.version)}</span><button class="rm" title="Remove ${esc(p.name)}">×</button></div>`).join("");
+  for (const el of $("plist").querySelectorAll(".pkg")) el.querySelector(".rm").onclick = async () => {
+    const name = el.dataset.p; el.classList.add("busy");
+    const r = await vow.remove_package(root, name).catch(e => ({ ok: false, log: String(e) }));
+    say(r.ok ? `Removed ${name}.` : lastLine(r.log)); renderPackages();
+  };
+  $("pkgadd").onkeydown = async (e) => {
+    if (e.key === "Escape") { e.target.value = ""; e.target.blur(); return; }
+    if (e.key !== "Enter" || !e.target.value.trim()) return;
+    const spec = e.target.value.trim(); e.target.disabled = true; say(`Installing ${spec}…`);
+    const r = await vow.add_package(root, spec).catch(e => ({ ok: false, log: String(e) }));
+    e.target.disabled = false;
+    if (r.ok) e.target.value = "";
+    say(r.ok ? `Installed ${spec}.` : lastLine(r.log)); renderPackages(); e.target.focus();
+  };
+}
+// npm says the useful part last.
+function lastLine(log) { const ls = String(log || "").trim().split("\n").filter(l => l.trim()); return ls.length ? ls[ls.length - 1].replace(/^npm (error|ERR!) ?/, "") : "npm didn't say why."; }
+
 function renderCrumb() {
   const name = root.split(/[\\/]/).filter(Boolean).pop();
   $("crumb").innerHTML = `<b>${esc(name)}</b><span>/</span><span>${esc(file)}</span>
@@ -720,6 +757,7 @@ function renderCrumb() {
   $("fresh").onclick = () => { plan = null; newProject(); };
   $("filebox").hidden = files.length + pages.length < 2;
   $("addpage").hidden = !!pages.length || !files.includes("main.vow");
+  renderPackages();
   $("flist").innerHTML = [...files, ...pages].map(f => `<div class="fn${f === file ? " on" : ""}" data-f="${esc(f)}"><span class="nm">${esc(f)}</span></div>`).join("");
   for (const el of $("flist").querySelectorAll("[data-f]")) el.onclick = async () => {
     if (el.dataset.f === file) return;
@@ -1584,7 +1622,9 @@ async function writeUi(want) {
   const r = await vow.save_ui(root, d.files);
   pages = await vow.page_files(root);
   const names = d.files.map(f => f.rel.replace(/^ui\/(src\/)?/, "")).join(", ");
-  say(r.ok ? `Page written: ${names}.` : `Page written (${names}), but vowc still finds problems in it: open it to see them.`);
+  const extra = d.packages && d.packages.length ? ` Installed ${d.packages.join(", ")}.` : "";
+  say((r.ok ? `Page written: ${names}.` : `Page written (${names}), but vowc still finds problems in it: open it to see them.`) + extra);
+  renderPackages();
 }
 async function makeChange() {
   const p = cplan, b = $("cmake"); b.disabled = true;
