@@ -2,18 +2,19 @@
  "about": "vowc test: how often each contract clause was checked, as [examples, scenarios, generated]",
  "passed": true,
  "files": {
-  "main.vow": "bd3850e18c8b44028acbe222987b081b167db5eec5436dac96e5a0f03febed25",
+  "main.vow": "a4d804d0da934931c97495abed9a5008eb3b9d3975c33c5ce72a4019b7a54993",
   "parts.vow": "3819e2b43e68047c5db13a8e19c5a03a810fb996aa97a7e90d1ab904f36c6e89",
   "reading.vow": "45937d023e0675df626374087054cda8e7f43c2e1de5dc8fe482e9f93994a243",
-  "update.vow": "eb2969c7d6f5ddee8921a629432083b392ca2fd5bd2125beaba5d630da15722b",
+  "update.vow": "6a7c78c48c754a1da8027bfda9568a2868a2bcdcee4374c2ab1715855870376e",
   "forge.vow": "96705f481408d9f79a27aeba0ae845d8958cfb1e1324f6776a56ebba528ab3c7",
   "policy.vow": "1f6b2e3adcd46cbe1e5d3b4d24549a6660cf509fbc87fb6c0d8c07fe03aae4f4",
-  "project.vow": "264b070871264bc7e997933e3bac0f6f5611ceda14a432cb36b2425ed4b27a21",
+  "project.vow": "ecacdd67d3b5b64b4002566c68c2f7bf029674aff581ba07e3db12ee8b8ea1ea",
   "review.vow": "a4f948e30d72e9a0637e558e0e3c6d1e0acacb21080e8a5021706b6cdb1006be",
   "vocab.vow": "fb7c87d0c61712b5055f4b7eccfb5dd6dabbcb0e872fbbd2087e0ce841e709dd",
   "running.vow": "b96d03fa1377035f8f1abf8ec90c020483cb9051a59b49138d5ade3dbff8ba3e",
   "change.vow": "c41131fa9da9feb4a4c59a81dedd6d69ec5b7fb5bf0d5e8866d1860ea241994a",
-  "ship.vow": "0a35e5b76a7f41c743021a13355240a78e77179f32ab9c10ba2d5cc017818e5b"
+  "ship.vow": "0a35e5b76a7f41c743021a13355240a78e77179f32ab9c10ba2d5cc017818e5b",
+  "packages.vow": "ea5129e4e5ef900149b5801585dc794f579b402752224690053ef49f90ad2e2d"
  },
  "fns": {
   "with_tools": {
@@ -63,6 +64,14 @@
    "examples": 0
   },
   "vocabulary": {
+   "file": "main.vow",
+   "requires": [
+    [0, 0, 0]
+   ],
+   "ensures": [],
+   "examples": 0
+  },
+  "save_ui_state": {
    "file": "main.vow",
    "requires": [
     [0, 0, 0]
@@ -636,6 +645,12 @@
    "ensures": [],
    "examples": 7
   },
+  "page_blocks": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 5
+  },
   "merge_files": {
    "file": "project.vow",
    "requires": [],
@@ -661,6 +676,12 @@
    "examples": 4
   },
   "text_hash": {
+   "file": "project.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "plan_rules": {
    "file": "project.vow",
    "requires": [],
    "ensures": [],
@@ -899,6 +920,30 @@
    "requires": [],
    "ensures": [],
    "examples": 3
+  },
+  "npm_name_ok": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 13
+  },
+  "bare_name": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "package_names": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 3
+  },
+  "package_list": {
+   "file": "packages.vow",
+   "requires": [],
+   "ensures": [],
+   "examples": 4
   }
  }
 }

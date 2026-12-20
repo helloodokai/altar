@@ -1100,9 +1100,7 @@ pub fn draft_project(want: str, window: bool) -> ProjectDraft uses Env, Fs, Proc
     var why = "";
     if fs.len == 0 { why = "The model sent back no files. Try again, or say more about what it should do."; }
     var rules = parse_policy(policy);
-    if rules.len == 0 {   // no policy in the reply: start from what main says it uses
-        for f in fs { if f.rel == "main.vow" { rules = uses_rules(header_of(f.text, "main")); } }
-    }
+    if rules.len == 0 { rules = plan_rules(fs); }   // no policy in the reply: what its functions say they use
     var words = list(str);
     for rule in rules { words.push(rule_words(rule)); }
     return ProjectDraft { files: fs, rules: rules, words: words, problems: errs, why: why, };
