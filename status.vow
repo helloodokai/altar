@@ -61,3 +61,31 @@ pub fn file_todos(rel: str, path: str, text: str, checked: str, tested: str) -> 
     }
     return out;
 }
+
+// What the model found when a body wouldn't come: what is really in the way, what it will try next on its own
+// ("" when it can't see a way), and what it needs the person to answer or decide ("" when it needs nothing).
+pub struct Help { stuck: str, plan: str, ask: str, }
+
+// The model's diagnosis from its reply: a JSON object, perhaps fenced or with words around it. A reply that
+// isn't one is kept whole as what's in the way, and the person is asked to look.
+pub fn help_of(reply: str) -> Help uses Alloc
+  example help_of("{\"stuck\": \"s\", \"plan\": \"p\", \"ask\": \"a\"}").plan == "p"
+  example help_of("Here:\n```json\n{\"stuck\": \"s\", \"plan\": \"\", \"ask\": \"which?\"}\n```").ask == "which?"
+  example help_of("no idea").stuck == "no idea"
+  example help_of("no idea").ask == "Have a look at the tries below: the model couldn't say what is in the way."
+{
+    let a = reply.find("{");
+    var b = -1;
+    var i = reply.len - 1;
+    while i >= 0 and b < 0 {
+        if reply[i] == 125u8 { b = i; }
+        i -= 1;
+    }
+    if a >= 0 and b > a {
+        let j = reply[a..b + 1];
+        if json_valid(j) {
+            return Help { stuck: trim(json_str(j, "stuck", "")), plan: trim(json_str(j, "plan", "")), ask: trim(json_str(j, "ask", "")), };
+        }
+    }
+    return Help { stuck: trim(reply), plan: "", ask: "Have a look at the tries below: the model couldn't say what is in the way.", };
+}

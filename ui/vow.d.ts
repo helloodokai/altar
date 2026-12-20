@@ -115,6 +115,15 @@ declare namespace Vow {
     message: string;
   }
   /**
+   * What the model found when a body wouldn't come: what is really in the way, what it will try next on its own
+   * ("" when it can't see a way), and what it needs the person to answer or decide ("" when it needs nothing).
+   */
+  interface Help {
+    stuck: string;
+    plan: string;
+    ask: string;
+  }
+  /**
    * One line of a file that holds what was searched for, and the function it is in ("" if none).
    */
   interface Hit {
@@ -510,7 +519,14 @@ declare const vow: {
    * Effects: reads the clock; reads and writes files; calls AI models; runs other programs, which can do anything you can.
    * Needs: safe_rel(rel).
    */
-  readonly write_body: (root: string, rel: string, name: string) => Promise<Vow.Written>;
+  readonly write_body: (root: string, rel: string, name: string, hint: string) => Promise<Vow.Written>;
+  /**
+   * The model debugs a body it couldn't write: from its failed tries, what is really in the way, what it would
+   * try next itself, and what it needs from the person. tried is those tries as the page shows them.
+   * Effects: reads and writes files; calls AI models; runs other programs, which can do anything you can.
+   * Needs: safe_rel(rel).
+   */
+  readonly diagnose: (root: string, rel: string, name: string, tried: string) => Promise<Vow.Help>;
   /**
    * Where the training record is kept, for the settings sheet.
    * Effects: reads environment variables.

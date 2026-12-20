@@ -1012,15 +1012,41 @@ fn write_loop(first: Next) -> Written uses Env, Fs, Proc, Model, Clock, Alloc {
 
 // The model writes one function's body until vowc check and vowc test pass, or TRIES runs out. main's loop
 // answers this call itself, in the background; this body is what it would do waiting.
-pub fn write_body(root: str, rel: str, name: str) -> Written uses Env, Fs, Proc, Model, Clock, Alloc
+pub fn write_body(root: str, rel: str, name: str, hint: str) -> Written uses Env, Fs, Proc, Model, Clock, Alloc
   requires safe_rel(rel)
 {
-    return write_loop(start_write(root, rel, name));
+    return write_loop(start_write(root, rel, name, hint));
 }
 
-fn start_write(root: str, rel: str, name: str) -> Next uses Env, Fs, Proc, Alloc {
+// hint is what the model worked out from earlier tries, or what the person answered when it asked: it goes
+// with every try.
+fn start_write(root: str, rel: str, name: str, hint: str) -> Next uses Env, Fs, Proc, Alloc {
     let s = settings();
-    return begin(s, guide(root, s), root, rel, path_of(root, rel), name, others_of(root, rel), s.record);
+    let next = begin(s, guide(root, s), root, rel, path_of(root, rel), name, others_of(root, rel), s.record);
+    if trim(hint) == "" { return next; }
+    match next {
+        Done(d) => { return next; }
+        Again(w) => {
+            var h = w;
+            h.first = f"{w.first}\n\nEarlier tries at this body failed. Go by this:\n{trim(hint)}";
+            h.feedback = h.first;
+            return Next.Again(h);
+        }
+    }
+    return next;
+}
+
+// The model debugs a body it couldn't write: from its failed tries, what is really in the way, what it would
+// try next itself, and what it needs from the person. tried is those tries as the page shows them.
+pub fn diagnose(root: str, rel: str, name: str, tried: str) -> Help uses Env, Fs, Proc, Model, Alloc
+  requires safe_rel(rel)
+{
+    let s = settings();
+    let text = try_read_file(path_of(root, rel), "");
+    let system = f"You are debugging why the body of a Vow function could not be written. vowc check and vowc test hold every body to its header, and every try below failed. Work out what is really in the way: a mistake the tries keep making, a library function that doesn't exist or works differently (check the guide), a helper the body needs that doesn't exist yet, an effect the header lacks, or a header whose examples contradict each other or can't be met. Then say what you would do differently on the next try, if anything would work: be concrete (the approach, the functions to call). If only the person can unblock it (a contradiction in the header, a design choice, something outside the code), ask them one short, specific question that names the example or line. Reply with only a JSON object: {{\"stuck\": \"one or two sentences on what is in the way\", \"plan\": \"what the next try should do, or \"\" if no try can pass as things are\", \"ask\": \"the question for the person, or \"\" if you need nothing from them\"}}.\n\nThe Vow guide:\n{guide(root, s)}";
+    let r = ask_model(s, system, f"The file {rel}:\n```vow\n{window(text, name, 12000)}\n```\n\nThe function is `{name}`, whose header is:\n```vow\n{header_of(text, name)}\n```\n\nThe tries that failed:\n{capped(tried, 8000)}");
+    if not r.ok { return Help { stuck: r.text, plan: "", ask: "The model couldn't be reached to look at this. Check the model in the top bar.", }; }
+    return help_of(r.text);
 }
 
 // ---- making functions in volume ----------------------------------------------------
@@ -1797,7 +1823,7 @@ fn main() uses Ui, Env, Fs, Proc, Model, Clock, Alloc {
             if not safe_rel(rel) { let no = reply_error(e.id, "that file is outside the project"); continue; }
             let root = json_str(e.text, "root", "");
             let name = json_str(e.text, "name", "");
-            var next = start_write(root, rel, name);
+            var next = start_write(root, rel, name, json_str(e.text, "hint", ""));
             if e.name == "bench" { next = start_bench(root, rel, name, json_str(e.text, "provider", ""), json_str(e.text, "model", "")); }
             match next {
                 Done(d) => { let sent = reply(e.id, written_json(d)); }

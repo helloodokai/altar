@@ -45,6 +45,9 @@
   .tgroup { margin-top: 22px; }
   .todo-row { display: grid; grid-template-columns: 92px 200px 1fr; gap: 12px; padding: 7px 10px; cursor: pointer; font-size: 12.5px; align-items: baseline; }
   .todo-row:hover { background: var(--panel); }
+  .ask { border-left: 2px solid var(--amber); padding: 8px 12px; margin: 4px 0 10px 10px; display: grid; gap: 6px; font-size: 12.5px; }
+  .ask b { font-weight: 400; color: var(--ink); }
+  .ask .row { display: flex; gap: 8px; } .ask .field { flex: 1; }
   .todo-row .k { font-size: 11px; color: var(--mute); }
   .todo-row .k.write { color: var(--soft); } .todo-row .k.error, .todo-row .k.fix { color: var(--red); } .todo-row .k.header { color: var(--amber); }
   .todo-row .n { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -908,7 +911,8 @@ function renderMain() {
       <span class="hint"><kbd>⌘S</kbd> save &nbsp; <kbd>Tab</kbd> take suggestion &nbsp; <kbd>⌘</kbd>-click a name to go to it</span></div>
     <div class="ed frame"><pre id="hl"></pre><textarea id="ta" spellcheck="false" aria-label="Function"></textarea></div>
     <div class="tabhint" id="tabhint"></div>
-    ${f && f.unwritten && busy !== f.name ? `<div class="small" style="margin-top:10px">Not written yet. Write the body yourself, or let the model write it: vowc checks and tests either.</div>` : ""}
+    ${f && busy !== f.name ? askHtml(f.name) : ""}
+    ${f && f.unwritten && busy !== f.name && !help[f.name] ? `<div class="small" style="margin-top:10px">Not written yet. Write the body yourself, or let the model write it: vowc checks and tests either.</div>` : ""}
     <div class="problems" id="probs"></div>
     <div class="marks" id="marks"></div>
     ${f ? `<div class="acts">
@@ -943,7 +947,7 @@ function renderMain() {
     closePop(); if (ghost) { ghost = null; paint(); $("tabhint").classList.remove("on"); }
     if (e.metaKey || e.ctrlKey) { const w = wordAt(ta.value, ta.selectionStart); if (w) gotoFn(w); }
   };
-  showMarks();
+  showMarks(); bindAsks();
   ta.onkeydown = (e) => {
     if (pop && ["ArrowDown", "ArrowUp", "Tab", "Enter", "Escape"].includes(e.key)) {
       e.preventDefault();
@@ -1151,17 +1155,39 @@ async function measure() {
   renderSide();
 }
 
-async function writeOne(name, inBatch) {
+// When a body won't come, the model debugs its own tries first: what is in the way, and what to do differently.
+// If it has a plan it tries once more with it; if that fails too, or it has none, it asks the person.
+let help = {};   // function name -> { stuck, plan, ask, file }: what the model needs from the person
+function triedText(name, w) {
+  const ts = (tries[name] || []).filter(t => !t.ok).slice(-4);
+  return ts.map((t, i) => `Try ${i + 1} failed:\n${t.why || ""}${t.body ? `\n\`\`\`vow\n${t.body}\n\`\`\`` : ""}`).join("\n\n") + (w && w.why ? `\n\nIt gave up: ${w.why}` : "");
+}
+async function writeOne(name, inBatch, hint, again) {
   if (busy) return;
   if (!inBatch) await vow.checkpoint(root, `Before the model wrote ${name}`);
   busy = name; tries[name] = []; live[name] = ""; delete edits[name]; renderList(); if (sel === name) renderMain();
   note(`Writing ${name} in ${file}…`); busyFeed(true);
-  const w = await vow.write_body(root, file, name).catch(e => ({ ok: false, why: String(e), misses: [] }));
+  const w = await vow.write_body(root, file, name, hint || "").catch(e => ({ ok: false, why: String(e), misses: [] }));
   busy = ""; if (!makingIt) busyFeed(false);
   delete live[name];
   tries[name] = [...(w.misses || []).map(m => ({ ok: false, why: m.why, body: m.body })), ...(w.ok ? [{ ok: true }] : [])]; tries[name].fresh = true;
-  if (w.ok) { delete failed[name]; say(`${name}: passes check and test (${w.tries} ${w.tries === 1 ? "try" : "tries"}).${w.why ? " " + w.why : ""}`); paintKept(true); }
+  if (w.ok) { delete failed[name]; delete help[name]; say(`${name}: passes check and test (${w.tries} ${w.tries === 1 ? "try" : "tries"}).${w.why ? " " + w.why : ""}`); paintKept(true); }
   else { failed[name] = w.why; say(`${name}: not written. ${(w.why || "").split("\n")[0]}`); }
+  if (!w.ok && !/in other files of the program/.test(w.why || "")) {   // a broken project is fixed first, not debugged body by body
+    note(`${name}: debugging why it won't pass…`); busyFeed(true);
+    const f0 = file, h = await vow.diagnose(root, f0, name, triedText(name, w)).catch(() => null);
+    if (!makingIt) busyFeed(false);
+    if (h) {
+      if (h.stuck) note(`${name}: ${h.stuck}`);
+      if (h.plan && !again) {
+        note(`${name}: trying again. ${h.plan}`);
+        await loadFile();
+        return writeOne(name, true, [hint, h.plan].filter(Boolean).join("\n"), true);
+      }
+      help[name] = { ...h, ask: h.ask || "It couldn't find a way on its own. Say how the body should work, or write it yourself.", file: f0 };
+      note(`${name} needs you: ${help[name].ask}`, "bad");
+    }
+  }
   await loadFile();
   return w.ok;
 }
@@ -1184,6 +1210,29 @@ async function writeBodies(retry) {
 }
 
 /* ---- where the project stands, and Make it work ---- */
+// The person answers what the model asked; their words go with every try at the body.
+async function answer(name, text) {
+  const h = help[name]; if (!h || !text.trim()) return;
+  delete help[name];
+  note(`You: ${text.trim()}`);
+  if (file !== h.file) { file = h.file; renderCrumb(); await loadFile(); }
+  await writeOne(name, false, `${h.plan ? h.plan + "\n" : ""}The person, who read the failed tries, says: ${text.trim()}`, true);
+  await refreshStatus();
+  if (sel === STATUS) renderStatus();
+}
+function askHtml(name) {
+  const h = help[name]; if (!h) return "";
+  return `<div class="ask" data-ask="${esc(name)}"><div class="small">${esc(h.stuck)}</div><b>${esc(h.ask)}</b>
+    <div class="row"><input class="field" placeholder="Your answer, then Enter" spellcheck="false"><button class="btn" data-mine>I'll write it</button></div></div>`;
+}
+function bindAsks() {
+  for (const el of document.querySelectorAll("[data-ask]")) {
+    const n = el.dataset.ask, i = el.querySelector("input");
+    i.onkeydown = (e) => { if (e.key === "Enter") answer(n, i.value); };
+    i.onclick = (e) => e.stopPropagation();
+    el.querySelector("[data-mine]").onclick = (e) => { e.stopPropagation(); delete help[n]; gotoFn(n); };
+  }
+}
 let status = null, makingIt = "";
 const TODO = { write: "to write", error: "doesn't compile", fix: "fails a test", header: "needs you" };
 // What is left, across every file. Asked again after each change; an older answer that arrives late is dropped.
@@ -1204,7 +1253,8 @@ function paintStatus() {
   if (!status) { b.innerHTML = `<i class="sd"></i>Checking…`; b.title = ""; return; }
   const n = status.length;
   b.classList.add(n ? "todo" : "ok");
-  b.innerHTML = `<i class="sd"></i>${n ? `${n} to do` : "All working"}`;
+  const asks = Object.keys(help).length;
+  b.innerHTML = `<i class="sd"></i>${n ? `${n} to do${asks ? ` · ${asks} need${asks === 1 ? "s" : ""} you` : ""}` : "All working"}`;
   const r = $("statusb"); if (r) r.innerHTML = `◎${n ? `<span class="cnt">${n}</span>` : ""}`;
   b.title = n ? "What's left before the app works" : "Every body written, compiling and passing its tests";
 }
@@ -1213,6 +1263,8 @@ function summary(st) {
   if (by("write")) parts.push(`${by("write")} ${by("write") === 1 ? "body" : "bodies"} to write`);
   if (by("error")) parts.push(`${by("error")} that ${by("error") === 1 ? "doesn't" : "don't"} compile`);
   if (by("fix")) parts.push(`${by("fix")} failing ${by("fix") === 1 ? "test" : "tests"}`);
+  const asks = st.filter(t => help[t.name]).length;
+  if (asks) parts.push(`${asks} where the model needs you`);
   if (by("header")) parts.push(`${by("header")} ${by("header") === 1 ? "header needs" : "headers need"} you`);
   return parts.join(", ");
 }
@@ -1230,8 +1282,9 @@ function renderStatus() {
     </div>
     ${groups.map(g => `<div class="tgroup"><div class="label" style="margin:0 0 4px 10px">${esc(g)}</div>
       ${st.filter(t => t.file === g).map(t => `<div class="todo-row" data-f="${esc(t.file)}" data-n="${esc(t.name)}" data-l="${t.line}">
-        <span class="k ${t.kind}">${TODO[t.kind] || t.kind}</span><span class="n">${esc(t.name || `test, line ${t.line}`)}</span><span class="w" title="${esc(t.why)}">${t.kind === "write" ? "" : esc(t.why)}</span></div>`).join("")}</div>`).join("")}
+        <span class="k ${help[t.name] ? "header" : t.kind}">${help[t.name] ? "needs you" : TODO[t.kind] || t.kind}</span><span class="n">${esc(t.name || `test, line ${t.line}`)}</span><span class="w" title="${esc(t.why)}">${t.kind === "write" ? "" : esc(t.why)}</span></div>${askHtml(t.name)}`).join("")}</div>`).join("")}
   </div>`;
+  bindAsks();
   if ($("mkit")) $("mkit").onclick = makeItWork;
   if ($("runit")) $("runit").onclick = runApp;
   for (const el of document.querySelectorAll(".todo-row")) el.onclick = async () => {
@@ -1259,7 +1312,9 @@ async function makeItWork() {
   }
   makingIt = ""; busyFeed(false); await refreshStatus(); refreshGit();
   const st = status || [];
-  say(!st.length ? "It works: every body written, compiling and passing. Run it, then review and commit."
+  const asks = st.filter(t => help[t.name]).length;
+  if (asks) say(`${asks === 1 ? "One needs" : asks + " need"} you: the model says what it's stuck on in Where it stands.`);
+  else say(!st.length ? "It works: every body written, compiling and passing. Run it, then review and commit."
     : st.every(t => t.kind === "header") ? `What's left needs you: ${summary(st)}. Open each to tighten its header.`
     : `Done what it could. Left: ${summary(st)}.`);
   go(STATUS);
