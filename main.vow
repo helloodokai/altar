@@ -563,22 +563,37 @@ pub fn test_file(root: str, rel: str) -> List[Mark] uses Env, Fs(read), Proc, Al
 {
     let s = settings();
     let path = path_of(root, rel);
-    return test_marks(sh(vowc_cmd(s, f"test {shell_quote(path)}")), path, try_read_file(path, ""));
+    return test_marks(sh(vowc_cmd(s, f"test {shell_quote(path)} --quick")), path, try_read_file(path, ""));
 }
 
 // What is left between the project and an app that works, every file: bodies to write, code that doesn't
-// compile, examples that fail. Empty when the project is done.
-pub fn status(root: str) -> List[Todo] uses Env, Fs(read), Proc, Alloc {
+// compile, examples that fail. Empty when the project is done. With it, each file's test marks, from the same runs.
+pub struct FileMarks { file: str, marks: List[Mark], }
+pub struct Overview { todos: List[Todo], tests: List[FileMarks], }
+
+pub fn overview(root: str) -> Overview uses Env, Fs(read), Proc, Alloc {
     let s = settings();
     var out = list(Todo);
+    var tests = list(FileMarks);
     for rel in files(root) {
         let path = path_of(root, rel);
+        let text = try_read_file(path, "");
         let checked = sh(vowc_cmd(s, f"check {shell_quote(path)}"));
-        let tested = sh(limited(vowc_cmd(s, f"test {shell_quote(path)}"), 20, env("OS", "") == "Windows_NT"));
-        for t in file_todos(rel, path, try_read_file(path, ""), checked, tested) { out.push(t); }
+        let tested = sh(limited(vowc_cmd(s, f"test {shell_quote(path)} --quick"), 20, env("OS", "") == "Windows_NT"));
+        for t in file_todos(rel, path, text, checked, tested) { out.push(t); }
         if rel == "main.vow" { for t in page_todos(checked, root) { out.push(t); } }   // the page is checked with main.vow
+        tests.push(FileMarks { file: rel, marks: test_marks(tested, path, text), });
     }
-    return out;
+    return Overview { todos: out, tests: tests, };
+}
+
+// A fingerprint of the project's code and page: the same while nothing is edited, so the page can keep what
+// vowc said last time instead of asking again (switching files changes nothing).
+pub fn project_digest(root: str) -> str uses Fs(read), Alloc {
+    var all = "";
+    for rel in files(root) { all = f"{all}{rel}\n{try_read_file(path_of(root, rel), "")}\n"; }
+    for rel in page_files(root) { all = f"{all}{rel}\n{try_read_file(f"{root}/{rel}", "")}\n"; }
+    return sha256(all);
 }
 
 // Every function in the project, with the effects it names and the project functions it calls.

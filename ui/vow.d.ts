@@ -83,6 +83,14 @@ declare namespace Vow {
     rel: string;
     text: string;
   }
+  /**
+   * What is left between the project and an app that works, every file: bodies to write, code that doesn't
+   * compile, examples that fail. Empty when the project is done. With it, each file's test marks, from the same runs.
+   */
+  interface FileMarks {
+    file: string;
+    marks: Vow.Mark[];
+  }
   interface Fn {
     name: string;
     header: string;
@@ -175,6 +183,10 @@ declare namespace Vow {
   interface Npm {
     ok: boolean;
     log: string;
+  }
+  interface Overview {
+    todos: Vow.Todo[];
+    tests: Vow.FileMarks[];
   }
   interface Package {
     name: string;
@@ -438,11 +450,15 @@ declare const vow: {
    */
   readonly test_file: (root: string, rel: string) => Promise<Vow.Mark[]>;
   /**
-   * What is left between the project and an app that works, every file: bodies to write, code that doesn't
-   * compile, examples that fail. Empty when the project is done.
    * Effects: reads files; runs other programs, which can do anything you can.
    */
-  readonly status: (root: string) => Promise<Vow.Todo[]>;
+  readonly overview: (root: string) => Promise<Vow.Overview>;
+  /**
+   * A fingerprint of the project's code and page: the same while nothing is edited, so the page can keep what
+   * vowc said last time instead of asking again (switching files changes nothing).
+   * Effects: reads files.
+   */
+  readonly project_digest: (root: string) => Promise<string>;
   /**
    * Every function in the project, with the effects it names and the project functions it calls.
    * Effects: reads files.
